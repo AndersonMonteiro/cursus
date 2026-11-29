@@ -1,0 +1,34 @@
+name: Bug report
+description: Report behaviour that differs from what the README, an ADR, or a test states.
+labels: ["type:fix"]
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic data only. Report security problems privately, as SECURITY.md describes.
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What was expected
+      description: The behaviour you expected, and where it is stated if it is documented.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: Commands, requests, or a spec that reproduce it.
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: The commit of `main` you ran.
+    validations:
+      required: true
