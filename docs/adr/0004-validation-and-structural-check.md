@@ -18,21 +18,24 @@ Two points of variation are involved. The registries of tool types and of guardr
 | Rule | Fault at |
 |---|---|
 | An agent name matches `^[a-z][a-z0-9-]{0,62}$` | `/name` |
-| A tool name matches `^[a-z][a-z0-9_]{0,62}$` | `/tools/<name>` |
+| A tool name matches `^[a-z][a-z0-9_]{0,62}$` and is none of `private_data`, `untrusted_input`, `outbound`, and `run_input` | `/tools/<name>` |
 | `budgets.max_steps` and `budgets.max_cost.amount` are at least 1 | the field |
 | A tool type is in the registry of tool types, which holds `http` | `/tools/<name>/type` |
 | A guardrail entry names a checker in the registry of checkers, which is empty | `/guardrails/<list>/<index>` |
 | A domain is an exact host name | `/allowlists/domains/<index>` |
 | A quantity pointer resolves to a numeric argument that every call carries | `/tools/<name>/effect/sensitive/quantity` |
+| A unit pointer resolves to a string argument that every call carries | `/tools/<name>/effect/sensitive/unit/pointer` |
 | A spec with all three legs declares `risk_tier: high` | `/risk_tier` |
 
 A registry is an interface with one method, `Known(name) bool`. The tool type `agent` is outside the registry until the ADR on delegation adds it. A validator without a registry knows no name. A guardrail entry is read as a string that names a checker; the schema of ADR-0003 still accepts only empty lists, so this rule is reached once a later phase opens them.
 
 An exact host name is one that the IDNA lookup processing of UTS #46 returns unchanged, under STD3 rules with the DNS length limits: lowercase, in ASCII form with valid A-labels, without a trailing dot, a wildcard, a scheme, a port, or a path. An IP address is refused, and so is a name whose last label is a number, which URL parsers read as an IPv4 address. Whether the host exists is not checked.
 
-### The quantity pointer
+### The quantity pointer and the unit pointer
 
-`effect.sensitive.quantity` is an RFC 6901 JSON Pointer into the arguments of the call. Validation resolves it against the tool's `input_schema`, one reference token at a time. At each level the schema must state `type: object`, since `required` binds only a value that is an object, and the token must be a key of `properties` and be listed in `required`. The schema the pointer reaches must state `type` as `integer`, `number`, or a list of only those. Nothing else is followed: a property declared behind `$ref`, `$dynamicRef`, `allOf`, `anyOf`, `oneOf`, `not`, or `if` is not found, and the fault names the keyword. An item of an array cannot be reached, and neither can anything under a boolean schema.
+`effect.sensitive.quantity` is an RFC 6901 JSON Pointer into the arguments of the call. Validation resolves it against the tool's `input_schema`, one reference token at a time. At each level the schema must state `type: object`, since `required` binds only a value that is an object, and the token must be a key of `properties` and be listed in `required`. The schema the pointer reaches must state `type` as `integer`, `number`, or a list of only those. Nothing else is followed: a property declared behind `$ref`, `$dynamicRef`, `allOf`, `anyOf`, `oneOf`, `not`, or `if` is not found, and the fault names the keyword. An item of an array cannot be reached, and neither can anything under a boolean schema. The empty pointer, which names the arguments as a whole, is refused whatever the input schema states.
+
+`effect.sensitive.unit.pointer` is resolved by the same rule and must reach a schema that states `type` as `string`. A unit written as `const` reads nothing from the call and has no rule here.
 
 A combinator beside `properties` does not refuse the pointer. Keywords of one schema apply together, so a sibling can only narrow a property that `properties` and `required` already make present and numeric.
 
@@ -96,9 +99,7 @@ A spec that `Decode` accepts can still be refused, and a client that checks agai
 
 A tool whose quantity sits behind a reference or a combinator has to restate that argument under `properties` to be declared sensitive.
 
-A tool may share a name with a leg or with an untrusted input, since tool names and those words use the same characters. A `concerns` entry then counts for everything it names. Reserving the names would close this and belongs to the naming rule.
-
-`unit.pointer` is not resolved against the input schema. The rule for it enters with the sensitive operation policy that reads the unit, or earlier by a decision on this ADR.
+A tool cannot be named `private_data`, `untrusted_input`, `outbound`, or `run_input`, so a `concerns` entry means one thing. A value added later to `untrusted_inputs` becomes a reserved name with it, and the ADR that adds the value states what happens to a stored spec whose tool already carries that name.
 
 Adding a tool type or a checker is an entry in a registry and changes no rule. Changing how a leg is read changes which stored specs would pass, and it changes what `private_data`, `untrusted_input`, and `outbound` mean in every stored threat model, so it is a new `format` value of both.
 

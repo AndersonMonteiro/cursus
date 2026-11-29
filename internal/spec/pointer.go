@@ -32,12 +32,27 @@ func parsePointer(p string) ([]string, error) {
 	return tokens, nil
 }
 
-// resolveQuantity reports why p does not name a numeric argument that every
-// call carries, or nil. It walks properties only, as ADR-0004 states.
-func resolveQuantity(p string, inputSchema json.RawMessage) error {
+// argument is what a pointer of a sensitive effect has to reach.
+type argument struct {
+	noun  string
+	types []string
+}
+
+var (
+	quantityArgument = argument{"a quantity", []string{"integer", "number"}}
+	unitArgument     = argument{"a unit", []string{"string"}}
+)
+
+// resolveArgument reports why p does not name an argument of the wanted type
+// that every call carries, or nil. It walks properties only, as ADR-0004
+// states.
+func resolveArgument(p string, inputSchema json.RawMessage, want argument) error {
 	tokens, err := parsePointer(p)
 	if err != nil {
 		return err
+	}
+	if len(tokens) == 0 {
+		return errors.New("names the arguments as a whole; it must name one argument")
 	}
 	var node any
 	if err := json.Unmarshal(inputSchema, &node); err != nil {
@@ -68,18 +83,19 @@ func resolveQuantity(p string, inputSchema json.RawMessage) error {
 		}
 		required, _ := schema["required"].([]any)
 		if !slices.Contains(required, any(tok)) {
-			return fmt.Errorf("%q is optional in %s, and a quantity must be present in every call", tok, at)
+			return fmt.Errorf("%q is optional in %s, and %s must be present in every call", tok, at, want.noun)
 		}
 		node = next
 	}
 
 	leaf, _ := node.(map[string]any)
-	if !numeric(leaf["type"]) {
+	if !statesOnly(leaf["type"], want.types) {
+		types := strings.Join(want.types, " or ")
 		if through := carried(leaf); len(through) > 0 {
-			return fmt.Errorf("reaches a property whose type is not stated beside %s; it must be integer or number",
-				strings.Join(through, ", "))
+			return fmt.Errorf("reaches a property whose type is not stated beside %s; it must be %s",
+				strings.Join(through, ", "), types)
 		}
-		return errors.New("reaches a property whose type is not integer or number")
+		return fmt.Errorf("reaches a property whose type is not %s", types)
 	}
 	return nil
 }
@@ -94,10 +110,13 @@ func carried(schema map[string]any) []string {
 	return found
 }
 
-func numeric(typ any) bool {
-	isNumeric := func(v any) bool { return v == "integer" || v == "number" }
-	if list, ok := typ.([]any); ok {
-		return len(list) > 0 && !slices.ContainsFunc(list, func(v any) bool { return !isNumeric(v) })
+func statesOnly(typ any, allowed []string) bool {
+	isAllowed := func(v any) bool {
+		name, ok := v.(string)
+		return ok && slices.Contains(allowed, name)
 	}
-	return isNumeric(typ)
+	if list, ok := typ.([]any); ok {
+		return len(list) > 0 && !slices.ContainsFunc(list, func(v any) bool { return !isAllowed(v) })
+	}
+	return isAllowed(typ)
 }

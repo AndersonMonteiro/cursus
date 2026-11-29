@@ -36,7 +36,6 @@ func TestCheckCoverageAcceptsNoThreatWhenNothingAsksForOne(t *testing.T) {
 	}
 }
 
-// without drops one concern from every threat of the fixture.
 func without(t *testing.T, concern string) *ThreatModel {
 	t.Helper()
 	doc := fixture(t, "threat_model.json")

@@ -236,6 +236,18 @@ func TestValidateRefuses(t *testing.T) {
 		{"tool name with a slash", func(t *testing.T, doc object) {
 			rename(t, doc, "lookup_order", "lookup/order")
 		}, "/tools/lookup~1order"},
+		{"tool named as the private data leg", func(t *testing.T, doc object) {
+			rename(t, doc, "lookup_order", "private_data")
+		}, "/tools/private_data"},
+		{"tool named as the untrusted input leg", func(t *testing.T, doc object) {
+			rename(t, doc, "lookup_order", "untrusted_input")
+		}, "/tools/untrusted_input"},
+		{"tool named as the outbound leg", func(t *testing.T, doc object) {
+			rename(t, doc, "lookup_order", "outbound")
+		}, "/tools/outbound"},
+		{"tool named as an untrusted input", func(t *testing.T, doc object) {
+			rename(t, doc, "lookup_order", "run_input")
+		}, "/tools/run_input"},
 
 		// Domains.
 		{"wildcard domain", func(t *testing.T, doc object) { domains(t, doc, "*.example.com") }, "/allowlists/domains/0"},

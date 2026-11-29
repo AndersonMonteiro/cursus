@@ -40,6 +40,9 @@ var (
 	numericLabel = regexp.MustCompile(`^([0-9]+|0x[0-9a-f]*)$`)
 )
 
+// A concerns entry with one of these names has to mean one thing.
+var reservedToolNames = []string{legPrivateData, legUntrustedInput, legOutbound, inputRunInput}
+
 // Options written out because idna.Lookup documents that its configuration
 // may change, which would change the set of accepted hosts.
 var hostProfile = idna.New(
@@ -74,12 +77,20 @@ func (v Validator) Validate(s *Spec) (*Result, error) {
 		if !toolName.MatchString(name) {
 			add("a tool name has lowercase letters, digits, and underscores, starts with a letter, and has at most 63 characters", "tools", name)
 		}
+		if slices.Contains(reservedToolNames, name) {
+			add("a tool is not named "+strconv.Quote(name)+", which a threat model uses for a leg or an untrusted input", "tools", name)
+		}
 		if v.ToolTypes == nil || !v.ToolTypes.Known(tool.Type) {
 			add("tool type "+strconv.Quote(tool.Type)+" is not registered", "tools", name, "type")
 		}
 		if sensitive := tool.Effect.Sensitive; sensitive != nil {
-			if err := resolveQuantity(sensitive.Quantity, tool.InputSchema); err != nil {
+			if err := resolveArgument(sensitive.Quantity, tool.InputSchema, quantityArgument); err != nil {
 				add(err.Error(), "tools", name, "effect", "sensitive", "quantity")
+			}
+			if p := sensitive.Unit.Pointer; p != nil {
+				if err := resolveArgument(*p, tool.InputSchema, unitArgument); err != nil {
+					add(err.Error(), "tools", name, "effect", "sensitive", "unit", "pointer")
+				}
 			}
 		}
 	}

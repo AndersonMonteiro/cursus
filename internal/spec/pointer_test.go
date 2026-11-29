@@ -132,7 +132,10 @@ func TestValidateRefusesAQuantityPointer(t *testing.T) {
 			s["properties"].(object)["payment"].(object)["properties"].(object)["amount"] = true
 			return s
 		}, "/payment/amount", "integer or number"},
-		{"the arguments as a whole", nil, "", "integer or number"},
+
+		// The arguments as a whole.
+		{"the empty pointer", nil, "", "as a whole"},
+		{"the empty pointer into a numeric input schema", func() any { return object{"type": "integer"} }, "", "as a whole"},
 
 		// Nowhere.
 		{"property the schema does not declare", nil, "/total", "not under properties"},
@@ -210,6 +213,64 @@ func TestValidateAcceptsAQuantityPointer(t *testing.T) {
 			tool := in(t, doc, "tools", "refund_order")
 			tool["input_schema"] = tc.schema
 			tool["effect"].(object)["sensitive"] = object{"quantity": tc.quantity, "unit": object{"const": "USD"}}
+			if _, err := NewValidator().Validate(decoded(t, doc)); err != nil {
+				t.Errorf("Validate: %v", err)
+			}
+		})
+	}
+}
+
+func TestValidateRefusesAUnitPointer(t *testing.T) {
+	const unitPath = "/tools/refund_order/effect/sensitive/unit/pointer"
+	cases := []struct {
+		name    string
+		change  func(schema object)
+		unit    string
+		message string
+	}{
+		{"not RFC 6901", nil, "currency", "RFC 6901"},
+		{"the empty pointer", nil, "", "as a whole"},
+		{"property the schema does not declare", nil, "/unit", "not under properties"},
+		{"numeric property", nil, "/amount", "not string"},
+		{"optional property", func(schema object) {
+			schema["required"] = []any{"order_id", "amount"}
+		}, "/currency", "optional"},
+		{"property that may be null", func(schema object) {
+			schema["properties"].(object)["currency"] = object{"type": []any{"string", "null"}}
+		}, "/currency", "not string"},
+		{"property declared behind $ref", func(schema object) {
+			schema["properties"].(object)["currency"] = object{"$ref": "#/$defs/currency"}
+			schema["$defs"] = object{"currency": object{"type": "string"}}
+		}, "/currency", "$ref"},
+		{"input schema that does not state type object", func(schema object) {
+			delete(schema, "type")
+		}, "/currency", "type object"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := validDocument(t)
+			if tc.change != nil {
+				tc.change(in(t, doc, "tools", "refund_order", "input_schema"))
+			}
+			in(t, doc, "tools", "refund_order", "effect", "sensitive")["unit"] = object{"pointer": tc.unit}
+
+			result, err := NewValidator().Validate(decoded(t, doc))
+			f := faultAt(t, validationFaults(t, result, err), unitPath)
+			if !strings.Contains(f.Message, tc.message) {
+				t.Errorf("message %q does not hold %q", f.Message, tc.message)
+			}
+		})
+	}
+}
+
+func TestValidateAcceptsAUnitPointerOrAConstant(t *testing.T) {
+	for name, unit := range map[string]object{
+		"pointer to a required string": {"pointer": "/currency"},
+		"constant":                     {"const": "points"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc := validDocument(t)
+			in(t, doc, "tools", "refund_order", "effect", "sensitive")["unit"] = unit
 			if _, err := NewValidator().Validate(decoded(t, doc)); err != nil {
 				t.Errorf("Validate: %v", err)
 			}

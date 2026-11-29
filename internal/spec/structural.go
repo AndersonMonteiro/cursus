@@ -13,6 +13,8 @@ const (
 	legPrivateData    = "private_data"
 	legUntrustedInput = "untrusted_input"
 	legOutbound       = "outbound"
+
+	inputRunInput = "run_input"
 )
 
 // Leg lists what makes one leg of the structural check present: the tools and
