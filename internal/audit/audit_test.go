@@ -27,6 +27,11 @@ func pool(t *testing.T, env string) *pgxpool.Pool {
 	t.Helper()
 	url := os.Getenv(env)
 	if url == "" {
+		// A CI run that lost the variable would otherwise pass with every
+		// database test skipped.
+		if os.Getenv("CI") != "" {
+			t.Fatalf("%s is not set in CI", env)
+		}
 		t.Skipf("%s is not set; run the tests with `make test`", env)
 	}
 	p, err := pgxpool.New(context.Background(), url)

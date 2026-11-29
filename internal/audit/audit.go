@@ -9,6 +9,7 @@ import (
 	"maps"
 	"regexp"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -151,6 +152,10 @@ func checkIdentifier(s string) error {
 		return errors.New("is empty")
 	case len(s) > MaxIdentifierBytes:
 		return fmt.Errorf("is longer than %d bytes", MaxIdentifierBytes)
+	// The JSON encoding of refs and digests replaces an invalid byte, so the
+	// stored entry would no longer recompute to its hash.
+	case !utf8.ValidString(s):
+		return errors.New("is not valid UTF-8")
 	}
 	return nil
 }

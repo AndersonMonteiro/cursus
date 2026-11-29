@@ -26,7 +26,7 @@ The log is the table `audit.entries`, one chain for the whole database.
 | `prev_hash` | Hash of the entry before it, unique |
 | `hash` | Hash of this entry, unique |
 
-An entry carries no content. `audit.Append` refuses a digest that is not `sha256:` followed by 64 lowercase hexadecimal digits, and any other string of an entry that is empty or longer than 256 bytes. The values of `action` and the names used in `refs` and `digests` are chosen by the mechanism that writes the entry and stated in its ADR.
+An entry carries no content. `audit.Append` refuses a digest that is not `sha256:` followed by 64 lowercase hexadecimal digits, and any other string of an entry that is empty, longer than 256 bytes, or not valid UTF-8, since the stored form of an invalid byte would differ from the hashed one. The values of `action` and the names used in `refs` and `digests` are chosen by the mechanism that writes the entry and stated in its ADR.
 
 `seq` does not come from a sequence. A sequence leaves a gap when a transaction rolls back, and a gap would then have two readings. With positions assigned under the lock, a missing position always means a removed entry.
 

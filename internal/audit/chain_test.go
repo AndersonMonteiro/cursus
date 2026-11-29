@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -44,6 +45,30 @@ func TestPreimageOfChainVersionOneIsFixed(t *testing.T) {
 	}
 	if got := hashOf(rec); got != wantHash {
 		t.Errorf("hash = %s, want %s", got, wantHash)
+	}
+}
+
+func TestEntryWithInvalidUTF8IsRefused(t *testing.T) {
+	const invalid = "fixture\xffagent"
+	changes := map[string]func(*Entry){
+		"tenant":         func(e *Entry) { e.Tenant = invalid },
+		"actor":          func(e *Entry) { e.Actor = invalid },
+		"action":         func(e *Entry) { e.Action = invalid },
+		"reference":      func(e *Entry) { e.Refs["agent"] = invalid },
+		"reference name": func(e *Entry) { e.Refs[invalid] = "fixture-agent" },
+		"digest name":    func(e *Entry) { e.Digests[invalid] = "sha256:" + sixtyFour("ab") },
+	}
+	for name, change := range changes {
+		t.Run(name, func(t *testing.T) {
+			entry := fixedRecord().Entry
+			change(&entry)
+			if err := entry.validate(); !errors.Is(err, ErrInvalidEntry) {
+				t.Errorf("validate returned %v, want ErrInvalidEntry", err)
+			}
+		})
+	}
+	if err := fixedRecord().Entry.validate(); err != nil {
+		t.Errorf("validate refused the unchanged entry: %v", err)
 	}
 }
 
