@@ -184,6 +184,20 @@ Each slice has an issue on the milestone that carries the text of the slice, and
 
 Slice 4 has no dependency and can proceed alongside the chain that starts at slice 1. Slices 2 and 3 both follow 1 and can proceed in either order. Slices 7, 8, and 9 can proceed in any order after 6, and slice 10 at any time.
 
+### Delivery groups
+
+Slices 1 and 2 are each delivered by a pull request of their own. The other slices are delivered in groups, one pull request per group, which closes the issue of every slice in it. A group gathers the slices of one mechanism and holds either core or periphery slices, never both. The text of a slice and of its issue is the same inside a group as outside it.
+
+| Group | Slices | Issues | Scope | ADRs | Depends on |
+|---|---|---|---|---|---|
+| A | 3, 5 | #26, #28 | core | 0004 | slice 1 |
+| B | 4 | #27 | core | 0005 | none |
+| C | 6, 7, 8 | #29, #30, #31 | core | 0006, 0007 | slice 2, A, B |
+| D | 9, 11 | #32, #34 | periphery | none | C |
+| E | 10 | #33 | periphery | none | none |
+
+Groups A, B, and E can proceed in parallel. C follows slice 2, A, and B, and D follows C. Every slice of this phase is required for its closing condition.
+
 ### 1. Spec format
 
 - Goal: the spec exists as Go types and as a JSON Schema, and a document that does not conform is refused with the path of each fault.
