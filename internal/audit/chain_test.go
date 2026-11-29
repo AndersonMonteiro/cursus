@@ -67,7 +67,7 @@ func TestEntryWithInvalidUTF8IsRefused(t *testing.T) {
 			}
 		})
 	}
-	if err := fixedRecord().Entry.validate(); err != nil {
+	if err := fixedRecord().validate(); err != nil {
 		t.Errorf("validate refused the unchanged entry: %v", err)
 	}
 }
