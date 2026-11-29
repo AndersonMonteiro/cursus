@@ -1,0 +1,46 @@
+name: Slice
+description: Propose a slice of periphery work, with its goal and acceptance criterion.
+body:
+  - type: markdown
+    attributes:
+      value: Work starts once the maintainer has accepted and labelled the issue. Names follow the phase plan and the ADRs; a name they do not decide is proposed here.
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What is true once the slice is done, in one or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Files
+      description: The files and packages the slice touches.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: How a reviewer checks that the slice is done, including the failure cases a test exercises.
+    validations:
+      required: true
+  - type: textarea
+    id: variation
+    attributes:
+      label: Points of variation
+      description: Interfaces left open, seams noted, or deliberate commitments. Leave empty if none.
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: What the slice leaves to other work.
+    validations:
+      required: true
+  - type: textarea
+    id: depends-on
+    attributes:
+      label: Depends on
+      description: Issues that must be merged first, or "None".
+    validations:
+      required: true
