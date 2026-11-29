@@ -113,11 +113,7 @@ Local infrastructure is Postgres, Temporal, and Langfuse under Docker Compose. L
 
 ## How the work is done
 
-Every pull request carries one concept and one acceptance criterion, and is merged only after a walkthrough in which the author explains the change and the reviewer writes a short note, in their own words, on what it does and why it was done this way. Those notes are kept with the PR and are the raw material for the project's write-ups. There is no size limit on a PR; the walkthrough is what decides whether a change was understood.
-
-Each mechanism enters with a one-page ADR and a Go test that shows its behaviour under failure, not only on the happy path. Work is planned per phase in `docs/plan/`, and each phase ends with the account of its stage in `docs/lifecycle/` and a post grounded in it.
-
-Slices of work are marked core or periphery. Core covers the loop, policy, identity, and audit. Periphery covers adapters, checkers, datasets, scorers, documentation, and the second agent, and is open to contributors once phase 1 is complete; the walkthrough note is the contribution format. Comments in code explain decisions that are not obvious from reading it; the project's purpose is stated here and not repeated elsewhere.
+Work is planned per phase in `docs/plan/` and divided into slices, each marked core or periphery. Core covers the loop, policy, identity, and audit; periphery covers adapters, checkers, datasets, scorers, documentation, and the second agent, and is open to contributors. Slices of one mechanism are delivered together in one pull request, and each mechanism enters with a one-page ADR and a Go test that shows its behaviour under failure. Core pull requests and pull requests from contributors merge after a walkthrough, and each phase ends with the account of its stage in `docs/lifecycle/` and a post grounded in it. [CONTRIBUTING.md](CONTRIBUTING.md) describes how to take a slice.
 
 All data in the repository is synthetic.
 
