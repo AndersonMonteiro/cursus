@@ -1,5 +1,6 @@
-// Package spec holds the format of an agent spec: its Go types, its JSON
-// Schema, and the decoding that refuses a document outside the format.
+// Package spec holds the format of an agent spec and of the two documents
+// bound to a version: their Go types, their JSON Schemas, the decoding that
+// refuses a document outside its format, and the validation of a spec.
 package spec
 
 import "encoding/json"

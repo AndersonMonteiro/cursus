@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "cursus.design-record/v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "autonomy", "run_shape", "budgets", "allowlists", "flow"],
+  "properties": {
+    "format": { "const": "cursus.design-record/v1" },
+    "autonomy": { "type": "string", "pattern": "\\S" },
+    "run_shape": { "type": "string", "pattern": "\\S" },
+    "budgets": { "type": "string", "pattern": "\\S" },
+    "allowlists": { "type": "string", "pattern": "\\S" },
+    "flow": { "type": "string", "pattern": "\\S" }
+  }
+}
