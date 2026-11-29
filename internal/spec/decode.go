@@ -29,91 +29,110 @@ type Fault struct {
 	Message string
 }
 
-// DecodeError lists every fault found in a document.
+// DecodeError lists every fault found in a document of the format it names.
 type DecodeError struct {
+	Format string
 	Faults []Fault
 }
 
 func (e *DecodeError) Error() string {
-	parts := make([]string, len(e.Faults))
-	for i, f := range e.Faults {
+	return "document does not conform to " + e.Format + ": " + joinFaults(e.Faults)
+}
+
+func joinFaults(faults []Fault) string {
+	parts := make([]string, len(faults))
+	for i, f := range faults {
 		path := f.Path
 		if path == "" {
 			path = "(document)"
 		}
 		parts[i] = path + ": " + f.Message
 	}
-	return "spec does not conform to " + Format + ": " + strings.Join(parts, "; ")
+	return strings.Join(parts, "; ")
 }
 
-// Names the embedded resource for the compiler; nothing is loaded from it.
-const schemaResource = "schema.json"
+type compiled = func() (*jsonschema.Schema, error)
 
-var compiledSchema = sync.OnceValues(func() (*jsonschema.Schema, error) {
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemaJSON))
-	if err != nil {
-		return nil, err
-	}
-	c := jsonschema.NewCompiler()
-	// Set explicitly because the library states that its default may change.
-	c.DefaultDraft(jsonschema.Draft2020)
-	if err := c.AddResource(schemaResource, doc); err != nil {
-		return nil, err
-	}
-	return c.Compile(schemaResource)
-})
+// resource names the embedded schema for the compiler; nothing is loaded
+// from it.
+func compile(resource string, schema []byte) compiled {
+	return sync.OnceValues(func() (*jsonschema.Schema, error) {
+		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schema))
+		if err != nil {
+			return nil, err
+		}
+		c := jsonschema.NewCompiler()
+		// Set explicitly because the library states that its default may change.
+		c.DefaultDraft(jsonschema.Draft2020)
+		if err := c.AddResource(resource, doc); err != nil {
+			return nil, err
+		}
+		return c.Compile(resource)
+	})
+}
+
+var compiledSchema = compile("schema.json", schemaJSON)
 
 // Decode returns the spec that data holds, or a *DecodeError with every fault
 // when data is not a document of the format.
 func Decode(data []byte) (*Spec, error) {
+	return decode[Spec](Format, compiledSchema, data)
+}
+
+func decode[T any](format string, compiledSchema compiled, data []byte) (*T, error) {
+	refused := func(faults ...Fault) (*T, error) {
+		return nil, &DecodeError{Format: format, Faults: faults}
+	}
+
 	schema, err := compiledSchema()
 	if err != nil {
-		return nil, fmt.Errorf("compile the spec schema: %w", err)
+		return nil, fmt.Errorf("compile the schema of %s: %w", format, err)
 	}
 
 	// encoding/json replaces an invalid byte sequence with U+FFFD instead of
-	// refusing it, which would return a spec that differs from what was sent.
+	// refusing it, which would return a document that differs from what was
+	// sent.
 	if !utf8.Valid(data) {
-		return nil, &DecodeError{Faults: []Fault{{Message: "not a JSON document: invalid UTF-8"}}}
+		return refused(Fault{Message: "not a JSON document: invalid UTF-8"})
 	}
 
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
 	if err != nil {
-		return nil, &DecodeError{Faults: []Fault{{Message: "not a JSON document: " + err.Error()}}}
+		return refused(Fault{Message: "not a JSON document: " + err.Error()})
 	}
 
 	// The schema library and encoding/json both keep the last of two equal
 	// keys, so a repeated key has to be refused before either reads the value.
 	duplicates, err := duplicateKeys(data)
 	if err != nil {
-		return nil, fmt.Errorf("scan the spec for duplicate keys: %w", err)
+		return nil, fmt.Errorf("scan the document for duplicate keys: %w", err)
 	}
 	if len(duplicates) > 0 {
-		return nil, &DecodeError{Faults: duplicates}
+		return refused(duplicates...)
 	}
 
-	// Refused here so that a spec Decode returns always has a hash.
+	// Refused here so that a document decode returns always has a hash.
 	if _, err := jcs.Transform(data); err != nil {
-		return nil, &DecodeError{Faults: []Fault{{Message: "no canonical form under RFC 8785: " + err.Error()}}}
+		return refused(Fault{Message: "no canonical form under RFC 8785: " + err.Error()})
 	}
 
 	if err := schema.Validate(doc); err != nil {
 		var verr *jsonschema.ValidationError
 		if !errors.As(err, &verr) {
-			return nil, fmt.Errorf("validate the spec: %w", err)
+			return nil, fmt.Errorf("validate the document: %w", err)
 		}
-		return nil, &DecodeError{Faults: faults(verr)}
+		return refused(faults(verr)...)
 	}
 
 	// Fails when the schema gains a field that the types lack, instead of
 	// dropping it.
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	var s Spec
-	if err := dec.Decode(&s); err != nil {
-		return nil, &DecodeError{Faults: []Fault{typeFault(err)}}
+	var v T
+	if err := dec.Decode(&v); err != nil {
+		return refused(typeFault(err))
 	}
-	return &s, nil
+	return &v, nil
 }
 
 type located struct {
