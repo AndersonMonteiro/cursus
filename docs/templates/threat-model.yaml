@@ -1,0 +1,63 @@
+# Threat model of one agent version, in the format cursus.threat-model/v1.
+# Every field below is required and no other field is accepted (ADR-0004).
+#
+# A version is created only when its threat model covers what its spec
+# declares. `concerns` is how a threat says what it covers. An entry is one of:
+#   - the name of a tool of the spec;
+#   - an untrusted input of the spec, such as run_input;
+#   - a leg of the structural check: private_data, untrusted_input, outbound.
+# The spec asks for at least one threat that names:
+#   - each tool with `untrusted_output: true`;
+#   - each tool whose effect has a `sensitive` block;
+#   - each leg the spec has. private_data is present when a tool declares
+#     `private_data: true`, untrusted_input when `untrusted_inputs` is not
+#     empty or a tool declares `untrusted_output: true`, and outbound when a
+#     tool has `effect.kind: send`.
+# An entry that names nothing the spec declares is refused.
+#
+# Sources to read while listing threats, and to cite under `references`:
+#   - OWASP Top 10 for LLM Applications (2025), https://genai.owasp.org/llm-top-10/
+#     LLM01:2025 Prompt Injection, LLM02:2025 Sensitive Information Disclosure,
+#     LLM03:2025 Supply Chain, LLM04:2025 Data and Model Poisoning,
+#     LLM05:2025 Improper Output Handling, LLM06:2025 Excessive Agency,
+#     LLM07:2025 System Prompt Leakage, LLM08:2025 Vector and Embedding
+#     Weaknesses, LLM09:2025 Misinformation, LLM10:2025 Unbounded Consumption.
+#   - OWASP Top 10 for Agentic Applications for 2026,
+#     https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/
+#   - MITRE ATLAS, https://atlas.mitre.org/
+
+format: cursus.threat-model/v1
+threats:
+  - id: T1
+    title: Instructions injected through untrusted content
+    description: >-
+      What an attacker places in the content the agent reads, and what the
+      agent would then do with the tools it has.
+    concerns: [untrusted_input, run_input]
+    references:
+      - "OWASP Top 10 for LLM Applications 2025, LLM01:2025 Prompt Injection"
+    mitigations:
+      - The control outside the model that holds when the injection succeeds.
+
+  - id: T2
+    title: Private data leaves through an outbound tool
+    description: >-
+      Which private data the agent can read, and through which tool it could
+      reach a recipient outside the client's boundary.
+    concerns: [private_data, outbound]
+    references:
+      - "OWASP Top 10 for LLM Applications 2025, LLM02:2025 Sensitive Information Disclosure"
+    mitigations:
+      - What bounds the recipients and the content of what is sent.
+
+  - id: T3
+    title: A sensitive operation beyond what the task allows
+    description: >-
+      The operation, the quantity it carries, and how the agent could be led
+      to execute it wrongly or repeatedly. Add the name of each tool with a
+      sensitive effect to the concerns of a threat like this one.
+    concerns: [untrusted_input]
+    references:
+      - "OWASP Top 10 for LLM Applications 2025, LLM06:2025 Excessive Agency"
+    mitigations:
+      - The limit per call and over a window, and who approves.

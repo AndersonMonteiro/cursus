@@ -68,7 +68,7 @@ Some sections belong to mechanisms that later phases build. The schema of phase 
 
 `effect.kind` is `read` when the call changes nothing, `write` when it changes state inside the client's systems, and `send` when it delivers content outside the client's boundary. The optional `effect.sensitive` block makes the effect sensitive and states where the quantity and the unit of the operation are read. `private_data` and `untrusted_output` are the other two declarations. All three are under the hash.
 
-The quantity is always read from the arguments of the call, so the amount checked is the amount executed. It is written as an RFC 6901 JSON Pointer that is resolved through the `properties` of the tool's input schema only, without following `$ref` or a combinator such as `oneOf`, and that must reach a property that is required at every level and has a numeric type. A pointer that does not resolve this way is refused at validation.
+The quantity is always read from the arguments of the call, so the amount checked is the amount executed. It is written as an RFC 6901 JSON Pointer that is resolved through the `properties` of the tool's input schema only, without following `$ref` or a combinator such as `oneOf`, and that must reach a property that is required at every level and has a numeric type. A unit written as a pointer is resolved the same way and must reach a property of type string. A pointer that does not resolve this way is refused at validation.
 
 ### Structural check and risk tier
 
@@ -148,7 +148,7 @@ Format and identity:
 - `untrusted_inputs` accepts one value in phase 1, `run_input`.
 - `budgets.max_cost` is `{amount, currency}`, with `amount` an integer in the minor unit of the currency, which keeps fractions out of the canonical form. `currency` is three uppercase letters, checked by the schema as a pattern; the code holds no list of ISO 4217 codes.
 - The unit of a sensitive operation is either read from the call or fixed by the tool: `unit: {pointer: <JSON Pointer>}` or `unit: {const: <text>}`. The quantity is always a pointer.
-- Agent names use lowercase letters, digits, and hyphens; tool names use lowercase letters, digits, and underscores; both start with a letter and have at most 63 characters. The slice that writes the rule reads the tool name constraints of the model provider first.
+- Agent names use lowercase letters, digits, and hyphens; tool names use lowercase letters, digits, and underscores; both start with a letter and have at most 63 characters. A tool is not named `private_data`, `untrusted_input`, `outbound`, or `run_input`, the words a threat model uses in `concerns` for the legs and the untrusted input. The slice that writes the rule reads the tool name constraints of the model provider first.
 - An entry of `allowlists.domains` is an exact host name: lowercased, without a trailing dot, with internationalized names in their ASCII form. Wildcards are refused in phase 1.
 
 Creation:
@@ -218,7 +218,7 @@ Groups A, B, and E can proceed in parallel. C follows slice 2, A, and B, and D f
 
 - Goal: every part of a spec validates, and the three legs and the tier floor are computed from the declarations.
 - Files: `docs/adr/0004-*.md`, `internal/spec` (validation, registries, structural check).
-- Acceptance: a valid spec passes and the result reports which legs are present. The failure tests refuse a spec with all three legs declared `medium`, naming the tools of each leg; the tool type `agent` and any other type outside the registry; any checker name while the registry is empty; a budget that is not positive; an agent or tool name outside the naming rule; a domain entry that is not an exact host; and a quantity pointer that is not RFC 6901, that passes through `$ref` or a combinator, or that reaches a property which is optional or not numeric.
+- Acceptance: a valid spec passes and the result reports which legs are present. The failure tests refuse a spec with all three legs declared `medium`, naming the tools of each leg; the tool type `agent` and any other type outside the registry; any checker name while the registry is empty; a budget that is not positive; an agent or tool name outside the naming rule; a domain entry that is not an exact host; and a quantity pointer that is not RFC 6901, that passes through `$ref` or a combinator, or that reaches a property which is optional or not numeric. They also refuse a unit pointer that does not reach a required property of type string, and a tool named as a leg or as an untrusted input.
 - Out of scope: checking that a model or a domain exists, what `high` requires at run time.
 - Points of variation: the registries of tool types and checkers are interfaces now, filled in phase 3; the three tier values are a deliberate commitment.
 

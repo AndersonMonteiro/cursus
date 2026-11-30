@@ -1,0 +1,25 @@
+# Design record of one agent version, in the format cursus.design-record/v1.
+# It holds the reasoning behind the values the spec states and carries no
+# value of its own. The five sections are required, each with text, and no
+# other field is accepted (ADR-0004).
+
+format: cursus.design-record/v1
+
+autonomy: >-
+  What the agent decides by itself and what waits for a person, and why the
+  line is there. If a fixed sequence of calls would do the task, say why an
+  agent is used.
+
+run_shape: >-
+  Why the run is a task or a session.
+
+budgets: >-
+  How max_steps and max_cost were arrived at, and what a run that reaches
+  either one looks like.
+
+allowlists: >-
+  Why each tool is needed, and why each domain is on the list.
+
+flow: >-
+  The steps of a typical run, from the input to the result, naming the tools
+  in the order they are used and where a run can pause.

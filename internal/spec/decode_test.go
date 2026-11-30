@@ -605,11 +605,22 @@ func TestDecodeErrorNamesEachPath(t *testing.T) {
 // fails when a field exists in one and not in the other, or when the schema
 // lets a field be absent that the types cannot represent as absent.
 func TestTypesAgreeWithSchema(t *testing.T) {
-	var root object
-	if err := json.Unmarshal(schemaJSON, &root); err != nil {
-		t.Fatal(err)
+	for name, tc := range map[string]struct {
+		schema []byte
+		typ    reflect.Type
+	}{
+		Format:             {schemaJSON, reflect.TypeFor[Spec]()},
+		ThreatModelFormat:  {threatModelSchemaJSON, reflect.TypeFor[ThreatModel]()},
+		DesignRecordFormat: {designRecordSchemaJSON, reflect.TypeFor[DesignRecord]()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var root object
+			if err := json.Unmarshal(tc.schema, &root); err != nil {
+				t.Fatal(err)
+			}
+			compareWithSchema(t, root, root, tc.typ, "")
+		})
 	}
-	compareWithSchema(t, root, root, reflect.TypeFor[Spec](), "")
 }
 
 func compareWithSchema(t *testing.T, root, node object, typ reflect.Type, path string) {
@@ -633,6 +644,11 @@ func compareWithSchema(t *testing.T, root, node object, typ reflect.Type, path s
 			return
 		}
 		compareWithSchema(t, root, values, typ.Elem(), path+"/*")
+
+	case reflect.Slice:
+		if items, ok := node["items"].(object); ok {
+			compareWithSchema(t, root, items, typ.Elem(), path+"/*")
+		}
 
 	case reflect.Struct:
 		if open, ok := node["additionalProperties"].(bool); !ok || open {
