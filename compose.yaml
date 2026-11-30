@@ -159,7 +159,7 @@ services:
   minio:
     # The image publishes no versioned tags, so it is pinned by digest
     # (MinIO RELEASE.2026-11-16T00-11-40Z).
-    image: cgr.dev/chainguard/minio@sha256:e9cf6b99c226e9539ed0f14b6f00e37b07da153c7ba1f4f8709c807574b471ec
+    image: cgr.dev/chainguard/minio@sha256:fdbc0d5b977a24ad86a8525f49c6bec64fe869742f92b9009957e67f80729ae4
     restart: unless-stopped
     entrypoint: sh
     # A directory under the data root is a bucket; creating it here avoids a
