@@ -10,14 +10,17 @@ import (
 )
 
 const (
-	EnvAPIAddr           = "CURSUS_API_ADDR"
-	EnvWorkerAddr        = "CURSUS_WORKER_ADDR"
-	EnvDatabaseURL       = "CURSUS_DATABASE_URL"
-	EnvTemporalAddress   = "CURSUS_TEMPORAL_ADDRESS"
-	EnvTemporalNamespace = "CURSUS_TEMPORAL_NAMESPACE"
-	EnvLogLevel          = "CURSUS_LOG_LEVEL"
-	EnvReadinessTimeout  = "CURSUS_READINESS_TIMEOUT"
-	EnvTokenSigningKey   = "CURSUS_TOKEN_SIGNING_KEY" // #nosec G101 -- name of the variable, not a credential
+	EnvAPIAddr     = "CURSUS_API_ADDR"
+	EnvWorkerAddr  = "CURSUS_WORKER_ADDR"
+	EnvDatabaseURL = "CURSUS_DATABASE_URL"
+	// EnvMigrateDatabaseURL names the role that owns the schema. No service
+	// process reads it: it is for the migrations and for tests (ADR-0005).
+	EnvMigrateDatabaseURL = "CURSUS_MIGRATE_DATABASE_URL"
+	EnvTemporalAddress    = "CURSUS_TEMPORAL_ADDRESS"
+	EnvTemporalNamespace  = "CURSUS_TEMPORAL_NAMESPACE"
+	EnvLogLevel           = "CURSUS_LOG_LEVEL"
+	EnvReadinessTimeout   = "CURSUS_READINESS_TIMEOUT"
+	EnvTokenSigningKey    = "CURSUS_TOKEN_SIGNING_KEY" // #nosec G101 -- name of the variable, not a credential
 )
 
 type Config struct {

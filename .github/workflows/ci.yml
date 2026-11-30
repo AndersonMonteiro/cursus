@@ -58,6 +58,16 @@ jobs:
         run: go build ./...
       - name: Vet
         run: go vet ./...
+      # A service container runs no init script, so the statements of
+      # compose.yaml that create the application role are repeated here.
+      - name: Create the application role
+        env:
+          PGPASSWORD: local-dev-postgres
+        run: |
+          psql --host 127.0.0.1 --username cursus --dbname cursus --set ON_ERROR_STOP=1 \
+            --command "REVOKE CONNECT ON DATABASE cursus FROM PUBLIC" \
+            --command "CREATE ROLE cursus_app LOGIN PASSWORD 'local-dev-postgres-app'" \
+            --command "GRANT CONNECT ON DATABASE cursus TO cursus_app"
       - name: Apply migrations
         run: |
           cp .env.example .env
@@ -70,8 +80,9 @@ jobs:
             --tuples-only --no-align \
             --command "SELECT count(*) FROM information_schema.schemata WHERE schema_name IN ('control', 'audit')")
           test "$found" = "2"
+      # Through make, so the tests receive the two database roles from .env.
       - name: Test
-        run: go test -race -count=1 ./...
+        run: make test
 
   lint:
     runs-on: ubuntu-24.04

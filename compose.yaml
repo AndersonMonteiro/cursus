@@ -50,6 +50,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:?}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
       POSTGRES_DB: ${POSTGRES_DB:?}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?}
       LANGFUSE_POSTGRES_USER: ${LANGFUSE_POSTGRES_USER:?}
       LANGFUSE_POSTGRES_PASSWORD: ${LANGFUSE_POSTGRES_PASSWORD:?}
       LANGFUSE_POSTGRES_DB: ${LANGFUSE_POSTGRES_DB:?}
@@ -59,6 +60,8 @@ services:
     configs:
       - source: postgres-init-langfuse
         target: /docker-entrypoint-initdb.d/10-init-langfuse.sh
+      - source: postgres-init-app-role
+        target: /docker-entrypoint-initdb.d/20-init-app-role.sh
     ports:
       - 127.0.0.1:${POSTGRES_PORT:?}:5432
     volumes:
@@ -191,6 +194,17 @@ configs:
       CREATE ROLE :"langfuse_user" LOGIN PASSWORD :'langfuse_password';
       CREATE DATABASE :"langfuse_db" OWNER :"langfuse_user";
       REVOKE CONNECT ON DATABASE :"cursus_db" FROM PUBLIC;
+      SQL
+  # The role of the API and the worker. Its password comes from the
+  # environment, so the role is created here and the migrations only grant it
+  # privileges (ADR-0005). The CI workflow repeats these statements.
+  postgres-init-app-role:
+    content: |
+      psql --set ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB" \
+        --set app_password="$$POSTGRES_APP_PASSWORD" \
+        --set cursus_db="$$POSTGRES_DB" <<'SQL'
+      CREATE ROLE cursus_app LOGIN PASSWORD :'app_password';
+      GRANT CONNECT ON DATABASE :"cursus_db" TO cursus_app;
       SQL
 
 volumes:
