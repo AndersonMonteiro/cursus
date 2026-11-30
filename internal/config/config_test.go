@@ -11,7 +11,7 @@ func validEnv() map[string]string {
 	return map[string]string{
 		EnvAPIAddr:           "127.0.0.1:8000",
 		EnvWorkerAddr:        "127.0.0.1:8001",
-		EnvDatabaseURL:       "postgres://cursus:secret@127.0.0.1:5432/cursus",
+		EnvDatabaseURL:       "postgres://cursus_app:secret@127.0.0.1:5432/cursus",
 		EnvTemporalAddress:   "127.0.0.1:7233",
 		EnvTemporalNamespace: "default",
 		EnvLogLevel:          "debug",
@@ -67,6 +67,21 @@ func TestLoadDoesNotRequireTheOtherProcessAddress(t *testing.T) {
 
 	if _, err := LoadAPI(lookup(env)); err != nil {
 		t.Fatalf("LoadAPI needs %s: %v", EnvWorkerAddr, err)
+	}
+}
+
+func TestNoProcessReadsTheMigrationRole(t *testing.T) {
+	env := validEnv()
+	env[EnvMigrateDatabaseURL] = "postgres://cursus:secret@127.0.0.1:5432/cursus"
+
+	for name, load := range map[string]func(func(string) string) (Config, error){"api": LoadAPI, "worker": LoadWorker} {
+		cfg, err := load(lookup(env))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if cfg.DatabaseURL != env[EnvDatabaseURL] {
+			t.Errorf("%s connects with %q, want the value of %s", name, cfg.DatabaseURL, EnvDatabaseURL)
+		}
 	}
 }
 
