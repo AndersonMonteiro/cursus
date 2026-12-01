@@ -22,3 +22,15 @@ func TestWriteProducesTheEnvelope(t *testing.T) {
 		t.Errorf("body = %q, want %q", got, want)
 	}
 }
+
+func TestWriteFaultsAddsTheFaultsToTheEnvelope(t *testing.T) {
+	recorder := httptest.NewRecorder()
+
+	WriteFaults(recorder, http.StatusUnprocessableEntity, CodeInvalidSpec, "spec refused",
+		[]Fault{{Path: "/risk_tier", Message: "declares medium"}})
+
+	want := `{"error":{"code":"invalid_spec","message":"spec refused","faults":[{"path":"/risk_tier","message":"declares medium"}]}}` + "\n"
+	if got := recorder.Body.String(); got != want {
+		t.Errorf("body = %q, want %q", got, want)
+	}
+}

@@ -436,6 +436,38 @@ func TestDecodeRefusesInvalidUTF8(t *testing.T) {
 	}
 }
 
+func TestDecodeRefusesU0000(t *testing.T) {
+	valid, err := os.ReadFile("testdata/valid.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct{ name, old, new, path string }{
+		{"in a value", `Reads one order`, `Reads one\u0000order`, "/tools/lookup_order/description"},
+		{"in a key", `"order_id"`, `"order\u0000id"`, "/tools/lookup_order/input_schema/properties"},
+		{"inside an array", `"run_input"`, `"run\u0000input"`, "/untrusted_inputs/0"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data := bytes.Replace(valid, []byte(tc.old), []byte(tc.new), 1)
+			if bytes.Equal(data, valid) {
+				t.Fatal("the fixture was not changed")
+			}
+			faults := faultsOf(t, data)
+			requireFaultAt(t, faults, tc.path)
+			if len(faults) != 1 {
+				t.Errorf("faults = %v, want the U+0000 fault alone", faults)
+			}
+		})
+	}
+
+	t.Run("the escaped text backslash-u0000 is accepted", func(t *testing.T) {
+		data := bytes.Replace(valid, []byte(`Reads one order`), []byte(`Reads one \\u0000 order`), 1)
+		if _, err := Decode(data); err != nil {
+			t.Errorf("Decode: %v", err)
+		}
+	})
+}
+
 func TestDecodeRefusesADuplicateKey(t *testing.T) {
 	valid, err := os.ReadFile("testdata/valid.json")
 	if err != nil {
