@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AndersonMonteiro/cursus/internal/apierror"
 	"github.com/AndersonMonteiro/cursus/internal/audit"
 	"github.com/AndersonMonteiro/cursus/internal/auth"
 	"github.com/AndersonMonteiro/cursus/internal/config"
@@ -95,6 +96,11 @@ func run() error {
 func routes(logger *slog.Logger, verifier auth.Verifier, readiness http.Handler, reg *registry.Registry) http.Handler {
 	authenticated := http.NewServeMux()
 	reg.Routes(authenticated)
+	// The catch-all also takes the place of the mux's 405: a known path with
+	// another method answers this 404.
+	authenticated.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		apierror.Write(w, http.StatusNotFound, apierror.CodeNotFound, "no such path")
+	})
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", health.Liveness())

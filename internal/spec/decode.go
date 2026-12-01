@@ -101,6 +101,12 @@ func decode[T any](format string, compiledSchema compiled, data []byte) (*T, err
 		return refused(Fault{Message: "not a JSON document: " + err.Error()})
 	}
 
+	// Postgres refuses U+0000 in jsonb, so a document that passed every other
+	// check would still fail at the store.
+	if nuls := nulFaults(doc, nil); len(nuls) > 0 {
+		return refused(sortedFaults(nuls)...)
+	}
+
 	// The schema library and encoding/json both keep the last of two equal
 	// keys, so a repeated key has to be refused before either reads the value.
 	duplicates, err := duplicateKeys(data)
@@ -285,4 +291,27 @@ func typeFault(err error) Fault {
 // The slice is a copy, so a caller cannot alter what Decode validates against.
 func SchemaJSON() []byte {
 	return bytes.Clone(schemaJSON)
+}
+
+// nulFaults reports every string of doc, key or value, that holds U+0000.
+func nulFaults(doc any, location []string) []located {
+	var found []located
+	switch v := doc.(type) {
+	case string:
+		if strings.ContainsRune(v, 0) {
+			found = append(found, located{slices.Clone(location), "holds U+0000"})
+		}
+	case map[string]any:
+		for key, value := range v {
+			if strings.ContainsRune(key, 0) {
+				found = append(found, located{slices.Clone(location), "key " + strconv.Quote(key) + " holds U+0000"})
+			}
+			found = append(found, nulFaults(value, append(location, key))...)
+		}
+	case []any:
+		for i, value := range v {
+			found = append(found, nulFaults(value, append(location, strconv.Itoa(i)))...)
+		}
+	}
+	return found
 }

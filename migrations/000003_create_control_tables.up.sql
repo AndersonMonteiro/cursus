@@ -55,7 +55,8 @@ CREATE TABLE control.version_transitions (
     CHECK (seq >= 1),
     CHECK ((seq = 1) = (from_state IS NULL)),
     CHECK (from_state IN ('draft', 'active', 'suspended', 'deprecated', 'retired')),
-    CHECK (to_state IN ('draft', 'active', 'suspended', 'deprecated', 'retired'))
+    CHECK (to_state IN ('draft', 'active', 'suspended', 'deprecated', 'retired')),
+    CHECK (to_state <> 'suspended' OR reason IS NOT NULL)
 );
 
 -- The current state of a version is its latest transition, so the

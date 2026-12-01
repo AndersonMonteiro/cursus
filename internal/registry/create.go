@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -52,7 +53,15 @@ func (r *Registry) createVersion(w http.ResponseWriter, req *http.Request) {
 		r.fail(w, req, err)
 		return
 	}
-	dryRun := req.URL.Query().Get("dry_run") == "true"
+	var dryRun bool
+	switch value := req.URL.Query().Get("dry_run"); value {
+	case "":
+	case "true":
+		dryRun = true
+	default:
+		refuse(http.StatusBadRequest, apierror.CodeInvalidBody, "dry_run is true or absent, not "+strconv.Quote(value)).write(w)
+		return
+	}
 
 	ch, err := r.check(req.PathValue("agent"), body, !dryRun)
 	if err != nil {

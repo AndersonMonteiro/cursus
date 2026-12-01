@@ -52,7 +52,7 @@ func New(pool *pgxpool.Pool, appender audit.Appender, validator spec.Validator, 
 }
 
 // Routes registers the endpoints on mux, which the caller places behind
-// authentication. Paths that match nothing answer the JSON 404.
+// authentication.
 func (r *Registry) Routes(mux *http.ServeMux) {
 	specAuthor := auth.RequireRole(auth.RoleSpecAuthor)
 	owner := auth.RequireRole(auth.RoleOwner)
@@ -66,9 +66,6 @@ func (r *Registry) Routes(mux *http.ServeMux) {
 	mux.Handle("PUT /v1/agents/{agent}/versions/{hash}/threat-model", specAuthor(http.HandlerFunc(r.putThreatModel)))
 	mux.Handle("PUT /v1/agents/{agent}/versions/{hash}/design-record", specAuthor(http.HandlerFunc(r.putDesignRecord)))
 	mux.Handle("POST /v1/agents/{agent}/versions/{hash}/suspend", owner(http.HandlerFunc(r.suspendVersion)))
-	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
-		apierror.Write(w, http.StatusNotFound, apierror.CodeNotFound, "no such path")
-	})
 }
 
 // refusal is an error response not yet written.

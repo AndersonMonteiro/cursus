@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -114,6 +115,19 @@ func TestDocumentDigestChangesWithTheContent(t *testing.T) {
 			t.Errorf("%s has the digest of %s", name, other)
 		}
 		seen[d] = name
+	}
+}
+
+func TestDocumentsRefuseU0000(t *testing.T) {
+	if _, err := DecodeThreatModel([]byte(`{"format":"cursus.threat-model/v1","threats":[{"id":"T\u00001","title":"t","description":"d","concerns":["outbound"],"references":[],"mitigations":[]}]}`)); err == nil {
+		t.Error("DecodeThreatModel accepted U+0000")
+	} else if !strings.Contains(err.Error(), "/threats/0/id: holds U+0000") {
+		t.Errorf("DecodeThreatModel: %v", err)
+	}
+	if _, err := DecodeDesignRecord([]byte(`{"format":"cursus.design-record/v1","autonomy":"a\u0000","run_shape":"r","budgets":"b","allowlists":"l","flow":"f"}`)); err == nil {
+		t.Error("DecodeDesignRecord accepted U+0000")
+	} else if !strings.Contains(err.Error(), "/autonomy: holds U+0000") {
+		t.Errorf("DecodeDesignRecord: %v", err)
 	}
 }
 

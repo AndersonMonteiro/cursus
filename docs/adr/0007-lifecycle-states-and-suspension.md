@@ -36,7 +36,7 @@ The function reads no database and holds no state. The caller reads the current 
 
 `POST /v1/agents/{agent}/versions/{hash}/suspend`, by an `owner`, takes `{"reason": <text>}`. A missing or blank reason answers 400. A version of another tenant answers 404. The registry reads the latest transition of the version, asks `Transition(state, suspended, subject)`, and answers 409 `invalid_transition` with the refusal when it is not allowed, which covers a `draft`, a version already suspended, and every other state. Otherwise it inserts the next transition, from the state it read to `suspended`, with the actor and the reason, appends the audit entry `version.suspended` with the refs `agent` and `version` and the digest `spec`, and commits. The reason stays in the transition row and not in the audit entry, which holds identifiers and hashes only (ADR-0005).
 
-Suspension applies to one version and has no other condition. The second of two concurrent suspensions fails on the key of `control.version_transitions` (ADR-0006) and answers 409.
+Suspension applies to one version and has no other condition. The table also states that a transition to `suspended` carries a reason. The second of two concurrent suspensions fails on the key of `control.version_transitions` (ADR-0006) and answers 409.
 
 Lifting a suspension, deprecation, retirement, suspension by the control plane, and what happens to runs in flight are outside this phase.
 

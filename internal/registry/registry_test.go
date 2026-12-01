@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/AndersonMonteiro/cursus/internal/apierror"
 	"github.com/AndersonMonteiro/cursus/internal/audit"
 	"github.com/AndersonMonteiro/cursus/internal/auth"
 	"github.com/AndersonMonteiro/cursus/internal/config"
@@ -95,6 +96,9 @@ func newServer(t *testing.T, appender audit.Appender) *server {
 	reg := New(app, appender, spec.NewValidator(), time.Now, logger)
 	mux := http.NewServeMux()
 	reg.Routes(mux)
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		apierror.Write(w, http.StatusNotFound, apierror.CodeNotFound, "no such path")
+	})
 	tenant := unique("tenant")
 	return &server{
 		t:       t,
@@ -392,6 +396,10 @@ func TestDryRunChecksWhatItIsSentAndWritesNothing(t *testing.T) {
 		t.Errorf("legs = %+v", alone.Legs)
 	}
 
+	for _, value := range []string{"1", "TRUE", "false", "yes"} {
+		wantError(t, s.do(http.MethodPost, versionsPath(agent)+"?dry_run="+value, s.author, createBody(t, agent)), http.StatusBadRequest, "invalid_body")
+	}
+
 	rec = s.do(http.MethodPost, versionsPath(agent)+"?dry_run=true", s.author, createBody(t, agent))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("with documents: status = %d, body %s", rec.Code, rec.Body.String())
@@ -441,6 +449,13 @@ func TestCreateRefusesWithNothingWritten(t *testing.T) {
 				return b
 			},
 			status: http.StatusUnprocessableEntity, code: "invalid_spec", fault: "/risk_tier",
+		},
+		"spec with U+0000": {
+			edit: func(agent string, b body) body {
+				b["spec"] = specNamed(t, agent, func(d map[string]any) { d["instructions"] = "Look\x00 up" })
+				return b
+			},
+			status: http.StatusUnprocessableEntity, code: "invalid_spec", fault: "/instructions",
 		},
 		"spec that does not conform": {
 			edit: func(agent string, b body) body {
@@ -964,9 +979,7 @@ func TestThereIsNoPathThatPromotes(t *testing.T) {
 	agent, v := s.create(t)
 	for _, path := range []string{"/promote", "/activate", "/state", ""} {
 		rec := s.do(http.MethodPost, versionsPath(agent)+"/"+v.Hash+path, s.owner, body{"state": "active"})
-		if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
-			t.Errorf("POST %s: status = %d", path, rec.Code)
-		}
+		wantError(t, rec, http.StatusNotFound, "not_found")
 	}
 	if rec := s.do(http.MethodGet, versionsPath(agent)+"/"+v.Hash, s.owner, nil); decode[versionResponse](t, rec).State != lifecycle.StateDraft {
 		t.Errorf("the version left draft: %s", rec.Body.String())

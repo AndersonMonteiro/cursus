@@ -132,7 +132,7 @@ An owner suspends at once and gives a reason; there is no other condition. The c
 
 An agent is created by its first version. A model retired by its provider is recorded by creating the new version with `supersedes` naming the previous hash and `change_reason: model_retired`.
 
-A dry run checks what it is sent. With the spec alone it validates the spec and reports that the documents were not checked; with the documents it returns the result that creation would. `agentctl validate` takes `--threat-model` and `--design-record` as optional flags for that reason. The document files are written in YAML and converted to JSON by `agentctl`, as the spec is.
+A dry run checks what it is sent. With the spec alone it validates the spec and reports that the documents were not checked; with the documents it also checks them and their coverage, and answers the hash and the legs. It reads no stored version, so a repeated creation or a wrong `supersedes` is reported by the creation itself (ADR-0006). `agentctl validate` takes `--threat-model` and `--design-record` as optional flags for that reason. The document files are written in YAML and converted to JSON by `agentctl`, as the spec is.
 
 ### Run fields
 

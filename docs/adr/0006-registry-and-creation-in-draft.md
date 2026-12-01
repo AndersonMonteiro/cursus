@@ -34,7 +34,7 @@ Concurrency rests on the keys. Two requests that transition one version at once 
 
 ### What is stored for a spec
 
-`control.versions.spec` holds the spec as the Go types write it back, which is the content the hash covers (ADR-0003), and not the bytes the client sent. Reading a stored spec and decoding it gives the same hash.
+`control.versions.spec` holds the spec as the Go types write it back, which is the content the hash covers (ADR-0003), and not the bytes the client sent. Reading a stored spec and decoding it gives the same hash. A document is stored as sent, since its digest is what identifies it and nothing reads it back yet. Both columns are `jsonb`, which cannot hold U+0000; the decoders refuse it (ADR-0003), so a document that decodes is one the store accepts.
 
 ### Creation
 
@@ -49,7 +49,7 @@ Concurrency rests on the keys. Two requests that transition one version at once 
 
 The audit entry has the action `version.created`, the refs `agent`, `version`, and `supersedes` when present, and the digests `spec`, `threat_model`, and `design_record`. It is appended last, so a request that fails holds the head of the chain for as little as possible, and a failed append rolls the creation back with a 500.
 
-With `?dry_run=true` the request stops after step 4 and answers 200 with the hash, the three legs, and whether the documents were checked. The documents may be left out of a dry run, in which case the spec alone is checked; they are checked together or not at all. A dry run reads no row and writes none, so it does not report what step 5 would.
+`dry_run` is `true` or absent; any other value answers 400, so a client that meant to validate never creates. With `?dry_run=true` the request stops after step 4 and answers 200 with the hash, the three legs, and whether the documents were checked. The documents may be left out of a dry run, in which case the spec alone is checked; they are checked together or not at all. A dry run reads no row and writes none, so it does not report what step 5 would.
 
 The response of every endpoint that returns a version carries `agent`, `hash`, `state`, `created_at`, `created_by`, `supersedes`, `change_reason`, and for each document its `digest` and `revision`; the single-version endpoints also carry `spec`. The list of versions leaves the spec out.
 
@@ -85,6 +85,8 @@ A version, once created, is a set of rows that only grows: more revisions of its
 
 The application process cannot alter or remove a stored spec, a document, or a transition, whatever a bug or an injected instruction makes it ask for. The migration role can, and nothing in the schema shows it; the audit chain shows an altered state or document only through the digests it recorded.
 
-Document content is reachable only through the version it belongs to, and no endpoint returns it yet. Erasing it means deleting rows of `control.version_documents` with the migration role, which phase 7 decides.
+Document content is reachable only through the version it belongs to, and no endpoint returns it yet. Erasing it means deleting rows of `control.version_documents` with the migration role, which phase 7 decides. The query that reads a version joins its current documents, so erasure that removes every revision of a document makes the version unreadable; phase 7 either keeps the latest row with its content blanked or changes the join.
+
+A revision reads the state of the version and inserts without a lock, so a revision can land after a retirement that committed between the two. No endpoint retires yet; the phase that builds retirement decides whether the revision key or a check on insert closes it.
 
 Reversing the insert-only rule for one table means granting `UPDATE` on it, which also opens the row lock as an option. Changing what is stored for a spec changes nothing in the hash, since the hash is computed from the decoded spec either way.

@@ -43,8 +43,8 @@ type versionRow struct {
 	DesignRecord documentRef
 }
 
-// Querier is satisfied by a pool and by a transaction.
-type Querier interface {
+// querier is satisfied by a pool and by a transaction.
+type querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
@@ -80,7 +80,7 @@ func scanVersion(row pgx.CollectableRow) (versionRow, error) {
 	return v, nil
 }
 
-func loadVersion(ctx context.Context, q Querier, tenant, agent, hash string) (versionRow, bool, error) {
+func loadVersion(ctx context.Context, q querier, tenant, agent, hash string) (versionRow, bool, error) {
 	rows, err := q.Query(ctx, versionColumns+` WHERE v.tenant = $1 AND v.agent = $2 AND v.hash = $3`, tenant, agent, hash)
 	if err != nil {
 		return versionRow{}, false, err
@@ -92,7 +92,7 @@ func loadVersion(ctx context.Context, q Querier, tenant, agent, hash string) (ve
 	return v, err == nil, err
 }
 
-func listVersionRows(ctx context.Context, q Querier, tenant, agent string) ([]versionRow, error) {
+func listVersionRows(ctx context.Context, q querier, tenant, agent string) ([]versionRow, error) {
 	rows, err := q.Query(ctx, versionColumns+` WHERE v.tenant = $1 AND v.agent = $2 ORDER BY v.created_at, v.hash`, tenant, agent)
 	if err != nil {
 		return nil, err
@@ -100,7 +100,7 @@ func listVersionRows(ctx context.Context, q Querier, tenant, agent string) ([]ve
 	return pgx.CollectRows(rows, scanVersion)
 }
 
-func loadAgent(ctx context.Context, q Querier, tenant, name string) (agentRow, bool, error) {
+func loadAgent(ctx context.Context, q querier, tenant, name string) (agentRow, bool, error) {
 	var a agentRow
 	err := q.QueryRow(ctx, `SELECT name, created_at, created_by FROM control.agents WHERE tenant = $1 AND name = $2`, tenant, name).
 		Scan(&a.Name, &a.CreatedAt, &a.CreatedBy)
@@ -110,7 +110,7 @@ func loadAgent(ctx context.Context, q Querier, tenant, name string) (agentRow, b
 	return a, err == nil, err
 }
 
-func listAgentRows(ctx context.Context, q Querier, tenant string) ([]agentRow, error) {
+func listAgentRows(ctx context.Context, q querier, tenant string) ([]agentRow, error) {
 	rows, err := q.Query(ctx, `SELECT name, created_at, created_by FROM control.agents WHERE tenant = $1 ORDER BY name`, tenant)
 	if err != nil {
 		return nil, err
@@ -122,14 +122,14 @@ func listAgentRows(ctx context.Context, q Querier, tenant string) ([]agentRow, e
 	})
 }
 
-func versionExists(ctx context.Context, q Querier, tenant, agent, hash string) (bool, error) {
+func versionExists(ctx context.Context, q querier, tenant, agent, hash string) (bool, error) {
 	var found bool
 	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM control.versions WHERE tenant = $1 AND agent = $2 AND hash = $3)`,
 		tenant, agent, hash).Scan(&found)
 	return found, err
 }
 
-func insertDocument(ctx context.Context, q Querier, tenant, agent, hash, kind string, revision int32,
+func insertDocument(ctx context.Context, q querier, tenant, agent, hash, kind string, revision int32,
 	digest string, previous *string, content []byte, at time.Time, by string) error {
 	_, err := q.Exec(ctx,
 		`INSERT INTO control.version_documents
@@ -139,7 +139,7 @@ func insertDocument(ctx context.Context, q Querier, tenant, agent, hash, kind st
 	return err
 }
 
-func insertTransition(ctx context.Context, q Querier, tenant, agent, hash string, seq int32,
+func insertTransition(ctx context.Context, q querier, tenant, agent, hash string, seq int32,
 	from *lifecycle.State, to lifecycle.State, actor string, reason *string, at time.Time) error {
 	_, err := q.Exec(ctx,
 		`INSERT INTO control.version_transitions
