@@ -12,10 +12,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AndersonMonteiro/cursus/internal/audit"
 	"github.com/AndersonMonteiro/cursus/internal/auth"
 	"github.com/AndersonMonteiro/cursus/internal/config"
 	"github.com/AndersonMonteiro/cursus/internal/health"
 	"github.com/AndersonMonteiro/cursus/internal/postgres"
+	"github.com/AndersonMonteiro/cursus/internal/registry"
+	"github.com/AndersonMonteiro/cursus/internal/spec"
 	"github.com/AndersonMonteiro/cursus/internal/temporal"
 )
 
@@ -60,10 +63,11 @@ func run() error {
 		return fmt.Errorf("%s: %w", config.EnvTokenSigningKey, err)
 	}
 
+	reg := registry.New(pool, audit.NewStore(time.Now), spec.NewValidator(), time.Now, logger)
 	handler := routes(logger, verifier, health.Readiness(logger, cfg.ReadinessTimeout,
 		postgres.NewChecker(pool),
 		temporal.NewChecker(temporalClient),
-	))
+	), reg)
 
 	server := &http.Server{Addr: cfg.Addr, Handler: handler, ReadHeaderTimeout: readHeaderTimeout}
 	serveErr := make(chan error, 1)
@@ -88,8 +92,9 @@ func run() error {
 // routes mounts the health endpoints in the open and everything else behind
 // authentication. API endpoints are registered on the inner mux, so a new
 // route is authenticated unless it is deliberately added to the outer one.
-func routes(logger *slog.Logger, verifier auth.Verifier, readiness http.Handler) http.Handler {
+func routes(logger *slog.Logger, verifier auth.Verifier, readiness http.Handler, reg *registry.Registry) http.Handler {
 	authenticated := http.NewServeMux()
+	reg.Routes(authenticated)
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", health.Liveness())

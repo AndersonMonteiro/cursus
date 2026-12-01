@@ -280,3 +280,9 @@ func typeFault(err error) Fault {
 	}
 	return Fault{Message: err.Error()}
 }
+
+// SchemaJSON returns the published JSON Schema of the format, as embedded.
+// The slice is a copy, so a caller cannot alter what Decode validates against.
+func SchemaJSON() []byte {
+	return bytes.Clone(schemaJSON)
+}

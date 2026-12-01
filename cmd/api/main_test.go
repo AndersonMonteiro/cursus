@@ -13,6 +13,8 @@ import (
 
 	"github.com/AndersonMonteiro/cursus/internal/auth"
 	"github.com/AndersonMonteiro/cursus/internal/health"
+	"github.com/AndersonMonteiro/cursus/internal/registry"
+	"github.com/AndersonMonteiro/cursus/internal/spec"
 )
 
 type staticVerifier struct{ accepted string }
@@ -26,7 +28,9 @@ func (s staticVerifier) Verify(_ context.Context, token string) (auth.Claims, er
 
 func testRoutes() http.Handler {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return routes(logger, staticVerifier{accepted: "good"}, health.Readiness(logger, time.Second))
+	// No database: only routes that read none are exercised here.
+	reg := registry.New(nil, nil, spec.NewValidator(), time.Now, logger)
+	return routes(logger, staticVerifier{accepted: "good"}, health.Readiness(logger, time.Second), reg)
 }
 
 func get(handler http.Handler, method, path, token string) *httptest.ResponseRecorder {
@@ -71,11 +75,26 @@ func TestEveryOtherPathNeedsAToken(t *testing.T) {
 }
 
 func TestAValidTokenPassesAuthentication(t *testing.T) {
-	// No authenticated route exists yet, so reaching the inner mux shows as
-	// its 404 instead of the middleware's 401.
 	recorder := get(testRoutes(), http.MethodGet, "/anything", "good")
 
 	if recorder.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", recorder.Code)
+	}
+	if !strings.Contains(recorder.Body.String(), `"code":"not_found"`) {
+		t.Errorf("body %q is not the JSON 404 envelope", recorder.Body.String())
+	}
+}
+
+func TestTheSchemaIsServedBehindAuthentication(t *testing.T) {
+	handler := testRoutes()
+	if recorder := get(handler, http.MethodGet, "/v1/spec/schema", ""); recorder.Code != http.StatusUnauthorized {
+		t.Errorf("without a token: status = %d, want 401", recorder.Code)
+	}
+	recorder := get(handler, http.MethodGet, "/v1/spec/schema", "good")
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", recorder.Code)
+	}
+	if !strings.Contains(recorder.Body.String(), `"cursus.agent/v1"`) {
+		t.Errorf("body does not hold the schema of cursus.agent/v1")
 	}
 }
