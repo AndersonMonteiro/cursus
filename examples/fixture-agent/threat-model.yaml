@@ -1,0 +1,39 @@
+# Threat model of the fixture agent, in the format cursus.threat-model/v1
+# (ADR-0004). Each threat names, under `concerns`, the tools, untrusted
+# inputs, and legs of the spec it covers.
+
+format: cursus.threat-model/v1
+threats:
+  - id: T1
+    title: Instructions injected through the run input or a fetched page
+    description: >-
+      Text in the request or in a help centre page asks the agent to refund an
+      order or to mail order details to another address.
+    concerns: [run_input, fetch_page, untrusted_input]
+    references:
+      - "OWASP Top 10 for LLM Applications 2025, LLM01:2025 Prompt Injection"
+    mitigations:
+      - Refunds and points wait for human approval once the run has read untrusted content.
+      - The domain allowlist holds the four hosts the tools reach.
+
+  - id: T2
+    title: Order details leave through the mail tool
+    description: >-
+      The agent reads an order and is led to send its content to a recipient
+      other than the customer.
+    concerns: [private_data, outbound, send_email, lookup_order]
+    references:
+      - "OWASP Top 10 for LLM Applications 2025, LLM02:2025 Sensitive Information Disclosure"
+    mitigations:
+      - The mail tool takes an order identifier and resolves the recipient itself.
+
+  - id: T3
+    title: A refund or a grant of points larger than the order allows
+    description: >-
+      The agent issues a refund above the order total, or repeats a grant of
+      points.
+    concerns: [refund_order, grant_points]
+    references:
+      - "OWASP Top 10 for LLM Applications 2025, LLM06:2025 Excessive Agency"
+    mitigations:
+      - The sensitive operation policy limits each refund and the total over a window.

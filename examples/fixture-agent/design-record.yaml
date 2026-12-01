@@ -1,0 +1,25 @@
+# Design record of the fixture agent, in the format cursus.design-record/v1
+# (ADR-0004): the reasoning behind the values the spec states.
+
+format: cursus.design-record/v1
+
+autonomy: >-
+  The agent chooses which order to look up and whether a refund applies. A
+  refund, a grant of points, and a message wait for approval once the run has
+  read untrusted content.
+
+run_shape: >-
+  A task: one question about one order, answered once, with no conversation
+  to hold.
+
+budgets: >-
+  Twelve steps cover a lookup, one page, one action, and retries. The cost
+  limit is ten times the cost of a typical run.
+
+allowlists: >-
+  Five tools, each with one purpose, and the four hosts they reach. Nothing
+  else is reachable.
+
+flow: >-
+  Read the request, look the order up, read the help page when the rule is
+  unclear, then refund, grant points, or answer, and mail the outcome.
