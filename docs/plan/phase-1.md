@@ -126,13 +126,15 @@ An owner suspends at once and gives a reason; there is no other condition. The c
 | Packages | `internal/spec`, `internal/audit`, `internal/registry`, `internal/lifecycle` |
 | Tables | `audit.entries`, `control.agents`, `control.versions`, `control.version_documents`, `control.version_transitions` |
 | Endpoints | `POST /v1/agents/{agent}/versions` (with `?dry_run=true` to validate only), `GET /v1/agents`, `GET /v1/agents/{agent}`, `GET /v1/agents/{agent}/versions`, `GET /v1/agents/{agent}/versions/{hash}`, `PUT /v1/agents/{agent}/versions/{hash}/threat-model`, `PUT /v1/agents/{agent}/versions/{hash}/design-record`, `POST /v1/agents/{agent}/versions/{hash}/suspend`, `GET /v1/spec/schema` |
-| Commands | `agentctl validate -f <file>`, `agentctl apply -f <file> --threat-model <file> --design-record <file>` |
-| Environment | `CURSUS_API_URL`, `CURSUS_TOKEN` |
+| Commands | `agentctl validate -f <file>`, `agentctl apply -f <file> --threat-model <file> --design-record <file>`, `agentctl audit verify` |
+| Environment | `CURSUS_API_URL`, `CURSUS_TOKEN`; `CURSUS_DATABASE_URL` for `agentctl audit verify` |
 | Version metadata outside the hash | `supersedes`, `change_reason` with `spec_change`, `model_retired`, `tool_contract_changed` |
 
 An agent is created by its first version. A model retired by its provider is recorded by creating the new version with `supersedes` naming the previous hash and `change_reason: model_retired`.
 
 A dry run checks what it is sent. With the spec alone it validates the spec and reports that the documents were not checked; with the documents it also checks them and their coverage, and answers the hash and the legs. It reads no stored version, so a repeated creation or a wrong `supersedes` is reported by the creation itself (ADR-0006). `agentctl validate` takes `--threat-model` and `--design-record` as optional flags for that reason. The document files are written in YAML and converted to JSON by `agentctl`, as the spec is.
+
+`agentctl audit verify` is the command an operator runs to recompute the audit chain. It reads the database directly with `CURSUS_DATABASE_URL`, since the application role may select the entries (ADR-0005) and phase 1 has no endpoint that reads the audit log.
 
 ### Run fields
 
@@ -178,7 +180,7 @@ Each slice has an issue on the milestone that carries the text of the slice, and
 | 6 | Registry and creation in `draft` | core | 2, 3, 4, 5 | [#29](https://github.com/AndersonMonteiro/cursus/issues/29) |
 | 7 | Revision of documents | core | 6 | [#30](https://github.com/AndersonMonteiro/cursus/issues/30) |
 | 8 | Lifecycle states and suspension | core | 6 | [#31](https://github.com/AndersonMonteiro/cursus/issues/31) |
-| 9 | `agentctl validate` and `agentctl apply` | periphery | 6 | [#32](https://github.com/AndersonMonteiro/cursus/issues/32) |
+| 9 | `agentctl validate`, `agentctl apply`, and `agentctl audit verify` | periphery | 6 | [#32](https://github.com/AndersonMonteiro/cursus/issues/32) |
 | 10 | Contribution guide | periphery | none | [#33](https://github.com/AndersonMonteiro/cursus/issues/33) |
 | 11 | Closing: the fixture agent registered | periphery | 7, 8, 9 | [#34](https://github.com/AndersonMonteiro/cursus/issues/34) |
 
@@ -261,12 +263,12 @@ Groups A, B, and E can proceed in parallel. C follows slice 2, A, and B, and D f
 - Out of scope: promotion, lifting a suspension, deprecation, retirement, suspension by the control plane, runs in flight.
 - Points of variation: the actor is a type that admits the control plane besides a subject (interface now); conditions of later edges are named and refused (noted seam).
 
-### 9. `agentctl validate` and `agentctl apply`
+### 9. `agentctl validate`, `agentctl apply`, and `agentctl audit verify`
 
-- Goal: a spec written as `agent.yaml` is validated and applied from the command line through the API.
+- Goal: a spec written as `agent.yaml` is validated and applied from the command line through the API, and the audit chain is verified from the command line.
 - Files: `cmd/agentctl`.
-- Acceptance: `validate` converts the file to JSON, calls the dry run with the documents when their flags are given, and prints the hash, the legs present, whether the documents were checked, and each fault with its path. `apply` creates the version and prints its hash and state. The failure tests cover a refused spec, a missing document file, a YAML file with a duplicate key, a YAML value such as `no` that an older YAML reading would turn into a boolean, an unreachable API, and a refused token, each with a non-zero exit and without printing the token.
-- Out of scope: any validation performed by the command itself; the API is the only validator.
+- Acceptance: `validate` converts the file to JSON, calls the dry run with the documents when their flags are given, and prints the hash, the legs present, whether the documents were checked, and each fault with its path. `apply` creates the version and prints its hash and state. `audit verify` connects with `CURSUS_DATABASE_URL`, calls `audit.Verify`, and prints the number of entries verified. The failure tests cover a refused spec, a missing document file, a YAML file with a duplicate key, a YAML value such as `no` that an older YAML reading would turn into a boolean, an unreachable API, and a refused token, each with a non-zero exit and without printing the token. For `audit verify` they cover a chain with an altered entry, which exits non-zero and prints the position of the entry where the chain breaks, and an unreachable database, which exits non-zero without printing the database URL.
+- Out of scope: any validation performed by the command itself; the API is the only validator. An endpoint that reads the audit log, and any check of the chain other than `audit.Verify`.
 - Points of variation: the YAML library is concrete and confined to `cmd/agentctl` (noted seam).
 
 ### 10. Contribution guide
@@ -280,7 +282,7 @@ Groups A, B, and E can proceed in parallel. C follows slice 2, A, and B, and D f
 
 - Goal: the phase's closing condition is shown end to end and written up.
 - Files: `examples/fixture-agent/` (spec, threat model, design record), `docs/lifecycle/spec/`.
-- Acceptance: against the running stack, `agentctl apply` creates the fixture agent in `draft`, the audit verifier passes, and the same command without the threat model is refused with nothing written. `docs/lifecycle/spec/` holds the account of the stage with the commands and their output.
+- Acceptance: against the running stack, `agentctl apply` creates the fixture agent in `draft`, `agentctl audit verify` passes, and the same command without the threat model is refused with nothing written. `docs/lifecycle/spec/` holds the account of the stage with the commands and their output.
 - Out of scope: the first agent, which is registered in phase 2.
 
 ## Continuous integration
