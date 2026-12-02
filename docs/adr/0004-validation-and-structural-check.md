@@ -51,7 +51,7 @@ A combinator beside `properties` does not refuse the pointer. Keywords of one sc
 
 ### Threat model and design record
 
-Both are JSON documents with a JSON Schema in draft 2020-12, embedded beside the schema of the spec, with closed objects and every field required. `DecodeThreatModel` and `DecodeDesignRecord` apply the refusals of `Decode` in the same order, the refusal of U+0000 included.
+Both are JSON documents with a JSON Schema in draft 2020-12, embedded beside the schema of the spec, with closed objects and every field required. `DecodeThreatModel` and `DecodeDesignRecord` apply the refusals of `Decode` in the same order, the depth limit and the refusal of U+0000 included.
 
 ```yaml
 format: cursus.threat-model/v1
