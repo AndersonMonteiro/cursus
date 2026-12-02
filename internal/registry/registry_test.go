@@ -7,8 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -544,6 +546,47 @@ func TestCreateRefusesABodyThatIsNotJSONOrTooLarge(t *testing.T) {
 
 	large := `{"spec":{"instructions":"` + strings.Repeat("x", MaxBodyBytes) + `"}}`
 	wantError(t, s.do(http.MethodPost, versionsPath(agent), s.author, large), http.StatusRequestEntityTooLarge, "invalid_body")
+
+	s.wantNothingWritten(t, before)
+}
+
+func TestCreateRefusesABodyOfDeepToolSchemasWithOneFault(t *testing.T) {
+	s := newServer(t, nil)
+	before := s.count()
+	agent := unique("agent")
+
+	const tools, depth = 14, 9000
+	deep := json.RawMessage(strings.Repeat(`{"not":`, depth) + "{}" + strings.Repeat("}", depth))
+	request := func(instructions string) []byte {
+		b := createBody(t, agent)
+		b["spec"] = specNamed(t, agent, func(doc map[string]any) {
+			set := doc["tools"].(map[string]any)
+			lookup := set["lookup_order"].(map[string]any)
+			for i := range tools {
+				tool := maps.Clone(lookup)
+				tool["input_schema"] = deep
+				set[fmt.Sprintf("tool_%02d", i)] = tool
+			}
+			doc["instructions"] = instructions
+		})
+		data, err := json.Marshal(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	data := request(strings.Repeat("x", MaxBodyBytes-len(request(""))))
+	if len(data) != MaxBodyBytes {
+		t.Fatalf("the body is %d bytes, want %d", len(data), MaxBodyBytes)
+	}
+
+	for _, query := range []string{"", "?dry_run=true"} {
+		e := wantError(t, s.do(http.MethodPost, versionsPath(agent)+query, s.author, data), http.StatusUnprocessableEntity, "invalid_spec")
+		if len(e.Error.Faults) != 1 || e.Error.Faults[0].Path != "" ||
+			!strings.Contains(e.Error.Faults[0].Message, fmt.Sprintf("deeper than %d levels", spec.MaxDepth)) {
+			t.Errorf("POST %q: faults = %+v, want the depth fault alone at the root", query, e.Error.Faults)
+		}
+	}
 
 	s.wantNothingWritten(t, before)
 }
