@@ -65,7 +65,9 @@ Every object is closed, so an unknown field is refused. No field has a default, 
 
 `spec.Decode` takes the bytes of a document and returns the spec or the list of its faults. Each fault carries a message and a path, written as an RFC 6901 JSON Pointer into the document. A missing field is reported at the path the field would have, and an unknown field at its own path, so every fault points at the place to edit. All faults the schema finds in a document are reported together, ordered by path.
 
-Five refusals come before the schema, and each is reported without the faults the schema would find. Two are at the root: a document that is not one JSON value, and one that holds invalid UTF-8, which a JSON decoder would otherwise replace silently and so return a spec that differs from what was sent. A string, key or value, that holds U+0000 is refused at its path, because the store (ADR-0006) cannot hold it and a spec that decodes has to be one that can be created. The other two come from version identity and are described under it: a duplicate key, and a value that has no canonical form.
+Six refusals come before the schema, and each is reported without the faults the schema would find. Three are at the root: a document that is not one JSON value, one that holds invalid UTF-8, which a JSON decoder would otherwise replace silently and so return a spec that differs from what was sent, and one whose arrays and objects are nested deeper than 64 levels. A string, key or value, that holds U+0000 is refused at its path, because the store (ADR-0006) cannot hold it and a spec that decodes has to be one that can be created. The other two come from version identity and are described under it: a duplicate key, and a value that has no canonical form.
+
+The depth of a value is the number of arrays and objects open around it, counted from the root of the document, so the root object of a spec is level 1 and the root of a tool schema is level 4. The limit is the constant `spec.MaxDepth`, and the fault states it. The check reads the tokens of the document once, builds nothing, and runs after the UTF-8 check and before every other one, because the cost of several of them, the scan for duplicate keys and the validation of a tool schema against the metaschema among them, grows with the square of the depth. With the limit, the work one document can cause is bounded by its depth as it is by its size. JSON Schema has no keyword for the depth of a document, so a client that validates against the published schema alone does not see this refusal.
 
 `budgets.max_steps` and `budgets.max_cost.amount` are integers between -9007199254740991 and 9007199254740991, and the schema states those bounds. They are the integers that a double holds exactly, which is how the canonical form writes every number, so two different budgets never share a hash.
 
@@ -127,5 +129,7 @@ The canonical form, the list of arrays that are sets, and what the hash covers a
 The hash is computed from the Go types, written back as JSON. A field that the format lets be absent must therefore be left out when it is absent, and the test that compares the types with the schema checks it.
 
 A budget above 9007199254740991 cannot be written. Numbers inside `model.parameters` and tool schemas have no such bound, and two of them that name the same double are one writing.
+
+A document nested deeper than 64 levels cannot be written, which leaves a tool schema 61 levels of its own. The limit is outside the hash, so raising it changes one constant and no stored version.
 
 Reversing the rule of no defaults or of closed objects would change which documents are accepted and is a new `format` value.
