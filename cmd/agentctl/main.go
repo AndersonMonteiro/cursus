@@ -16,7 +16,10 @@ import (
 
 const usage = "usage: agentctl <command> [flags]\n\ncommands:\n" +
 	"  version   print the build version\n" +
-	"  token     mint a development token; see agentctl token -h\n"
+	"  token     mint a development token; see agentctl token -h\n" +
+	"  validate  check a spec, and its documents when given, through the API; see agentctl validate -h\n" +
+	"  apply     create a version in draft through the API; see agentctl apply -h\n" +
+	"  audit     recompute the audit chain: agentctl audit verify\n"
 
 const defaultTokenTTL = time.Hour
 
@@ -39,6 +42,12 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		return 0
 	case "token":
 		return token(args[1:], getenv, stdout, stderr)
+	case "validate":
+		return validate(args[1:], getenv, stdout, stderr)
+	case "apply":
+		return apply(args[1:], getenv, stdout, stderr)
+	case "audit":
+		return auditCommand(args[1:], getenv, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "agentctl: unknown command %q\n\n%s", args[0], usage) //nolint:errcheck // terminal write
 		return 2
