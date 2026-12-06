@@ -113,7 +113,7 @@ services:
       start_interval: 5s
 
   langfuse-worker:
-    image: langfuse/langfuse-worker:4.83.0
+    image: langfuse/langfuse-worker:4.88.0
     restart: unless-stopped
     depends_on: *langfuse-depends-on
     environment: *langfuse-env
