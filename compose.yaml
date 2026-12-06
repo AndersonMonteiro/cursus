@@ -90,7 +90,7 @@ services:
       retries: 20
 
   langfuse-web:
-    image: langfuse/langfuse:4.83.0
+    image: langfuse/langfuse:4.88.0
     restart: unless-stopped
     depends_on: *langfuse-depends-on
     environment:
