@@ -51,6 +51,10 @@ func joinFaults(faults []Fault) string {
 	return strings.Join(parts, "; ")
 }
 
+// MaxDepth is the number of arrays and objects that may be open around a
+// value of a document, counted from its root.
+const MaxDepth = 64
+
 type compiled = func() (*jsonschema.Schema, error)
 
 // resource names the embedded schema for the compiler; nothing is loaded
@@ -94,6 +98,12 @@ func decode[T any](format string, compiledSchema compiled, data []byte) (*T, err
 	// sent.
 	if !utf8.Valid(data) {
 		return refused(Fault{Message: "not a JSON document: invalid UTF-8"})
+	}
+
+	// Before every check below: the cost of several of them grows with the
+	// square of the depth (ADR-0003).
+	if tooDeep(data) {
+		return refused(Fault{Message: fmt.Sprintf("nested deeper than %d levels of arrays and objects", MaxDepth)})
 	}
 
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
@@ -220,6 +230,32 @@ func pointer(location []string) string {
 		sb.WriteString(strings.NewReplacer("~", "~0", "/", "~1").Replace(tok))
 	}
 	return sb.String()
+}
+
+// tooDeep reports whether the first value of data opens more than MaxDepth
+// arrays and objects at once. Data that is not JSON is left to the parse.
+func tooDeep(data []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	depth := 0
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		switch tok {
+		case json.Delim('{'), json.Delim('['):
+			depth++
+			if depth > MaxDepth {
+				return true
+			}
+		case json.Delim('}'), json.Delim(']'):
+			depth--
+		}
+		if depth == 0 {
+			return false
+		}
+	}
 }
 
 // duplicateKeys reports every key that one object holds more than once. data

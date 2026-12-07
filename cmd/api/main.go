@@ -25,8 +25,28 @@ import (
 
 const (
 	readHeaderTimeout = 5 * time.Second
-	shutdownTimeout   = 10 * time.Second
+	readTimeout       = 15 * time.Second
+	// Counted from the end of the request headers, so it covers the reading
+	// of the body and the handler as well as the writing of the answer.
+	writeTimeout    = 30 * time.Second
+	idleTimeout     = 120 * time.Second
+	shutdownTimeout = 10 * time.Second
 )
+
+type timeouts struct {
+	readHeader, read, write, idle time.Duration
+}
+
+func newServer(addr string, handler http.Handler, t timeouts) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: t.readHeader,
+		ReadTimeout:       t.read,
+		WriteTimeout:      t.write,
+		IdleTimeout:       t.idle,
+	}
+}
 
 func main() {
 	if err := run(); err != nil {
@@ -70,7 +90,12 @@ func run() error {
 		temporal.NewChecker(temporalClient),
 	), reg)
 
-	server := &http.Server{Addr: cfg.Addr, Handler: handler, ReadHeaderTimeout: readHeaderTimeout}
+	server := newServer(cfg.Addr, handler, timeouts{
+		readHeader: readHeaderTimeout,
+		read:       readTimeout,
+		write:      writeTimeout,
+		idle:       idleTimeout,
+	})
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.ListenAndServe() }()
 	logger.Info("listening", "addr", cfg.Addr)

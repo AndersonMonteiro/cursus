@@ -183,8 +183,10 @@ Each slice has an issue on the milestone that carries the text of the slice, and
 | 9 | `agentctl validate`, `agentctl apply`, and `agentctl audit verify` | periphery | 6 | [#32](https://github.com/AndersonMonteiro/cursus/issues/32) |
 | 10 | Contribution guide | periphery | none | [#33](https://github.com/AndersonMonteiro/cursus/issues/33) |
 | 11 | Closing: the fixture agent registered | periphery | 7, 8, 9 | [#34](https://github.com/AndersonMonteiro/cursus/issues/34) |
+| 12 | Depth limit on a decoded document | core | none | [#49](https://github.com/AndersonMonteiro/cursus/issues/49) |
+| 13 | Read, write, and idle timeouts on the API server | core | none | [#50](https://github.com/AndersonMonteiro/cursus/issues/50) |
 
-Slice 4 has no dependency and can proceed alongside the chain that starts at slice 1. Slices 2 and 3 both follow 1 and can proceed in either order. Slices 7, 8, and 9 can proceed in any order after 6, and slice 10 at any time.
+Slice 4 has no dependency and can proceed alongside the chain that starts at slice 1. Slices 2 and 3 both follow 1 and can proceed in either order. Slices 7, 8, and 9 can proceed in any order after 6, and slice 10 at any time. Slices 12 and 13 are hardening, have no dependency, and can proceed at any time.
 
 ### Delivery groups
 
@@ -197,8 +199,9 @@ Slices 1 and 2 are each delivered by a pull request of their own. The other slic
 | C | 6, 7, 8 | #29, #30, #31 | core | 0006, 0007 | slice 2, A, B |
 | D | 9, 11 | #32, #34 | periphery | none | C |
 | E | 10 | #33 | periphery | none | none |
+| F | 12, 13 | #49, #50 | core | 0003 | none |
 
-Groups A, B, and E can proceed in parallel. C follows slice 2, A, and B, and D follows C. Every slice of this phase is required for its closing condition.
+Groups A, B, and E can proceed in parallel. C follows slice 2, A, and B, and D follows C. Slices 1 to 11 are required for the closing condition of the phase. Slices 12 and 13, group F, are hardening: they keep their issues, may be delivered after the phase closes, and do not hold the next phase.
 
 ### 1. Spec format
 
@@ -285,9 +288,29 @@ Groups A, B, and E can proceed in parallel. C follows slice 2, A, and B, and D f
 - Acceptance: against the running stack, `agentctl apply` creates the fixture agent in `draft`, `agentctl audit verify` passes, and the same command without the threat model is refused with nothing written. `docs/lifecycle/spec/` holds the account of the stage with the commands and their output.
 - Out of scope: the first agent, which is registered in phase 2.
 
+### 12. Depth limit on a decoded document
+
+- Goal: the work one request can cause in validation is bounded by the depth of the document, as it already is by its size.
+- Context: `registry.MaxBodyBytes` bounds a body at 1 MiB. Several checks of `spec.Decode` grow with the square of the nesting depth: the duplicate-key scan and the validation of a tool schema against the metaschema. The walkthrough of PR #36 measured about one second of CPU for one schema nested 8,000 deep in 67 KB. A review on 2026-12-02, on a development machine, measured 17.7 seconds of CPU and 9.6 GiB of cumulative allocation for a valid body of 1 MiB holding 14 tool schemas nested 9,000 deep. The request is open to any `spec_author`, and a dry run leaves no audit entry.
+- Files: `internal/spec` (the shared decoder and its tests), `internal/registry` (one test through the API), `docs/adr/0003-spec-format-and-version-identity.md`, `docs/adr/0004-validation-and-structural-check.md` where it describes the decoding of the two documents, `docs/plan/phase-1.md` (this slice added as hardening).
+- Acceptance: `Decode`, `DecodeThreatModel`, and `DecodeDesignRecord` refuse a document whose arrays and objects are nested deeper than a fixed limit, with one fault at the root that states the limit. The check reads the tokens once, builds nothing, and runs before every check whose cost grows with depth: the duplicate-key scan, the U+0000 scan, the schema, and the metaschema of a tool schema. The limit is one constant; 64 is proposed, and the PR confirms that every fixture of the repository stays under it. ADR-0003 states the limit, how depth is counted, and that a client validating against the published schema alone does not see this refusal. The failure tests cover: a document at the limit, accepted; one level beyond, refused, nested by objects, by arrays, and inside a tool schema; each of the two documents beyond the limit; a body of 1 MiB with tool schemas nested thousands deep, refused with that one fault; the same body sent to the API for creation and as a dry run, answered 422 with nothing written.
+- Out of scope: a limit on concurrent validations, a time limit per request, a linear rewrite of the duplicate-key scan, and any change to `MaxBodyBytes`.
+- Points of variation: the limit is a constant of `internal/spec` (noted seam).
+- Hardening: it does not hold the closing of the milestone.
+
+### 13. Read, write, and idle timeouts on the API server
+
+- Goal: a client that sends its body slowly, reads the answer slowly, or keeps an idle connection cannot hold a connection of the API open without bound.
+- Context: `cmd/api` sets `ReadHeaderTimeout` only. A review on 2026-12-02 observed, against the running API, that a request whose headers were sent and whose body then stalled was still open after 25 seconds. By the documentation of `net/http`, an idle keep-alive connection has no deadline when `IdleTimeout` and `ReadTimeout` are both zero.
+- Files: `cmd/api`, `docs/plan/phase-1.md` (this slice added as hardening).
+- Acceptance: The server of `cmd/api` sets `ReadTimeout`, `WriteTimeout`, and `IdleTimeout` as constants beside `readHeaderTimeout`. The values are chosen in the PR against the current documentation of `net/http` and listed under "Decisions taken"; the write timeout is longer than the longest request the API serves today. The failure tests build the server through the same function `cmd/api` uses, with short timeouts, and cover: a request whose headers arrive and whose body stalls, closed by the server within the read timeout; a keep-alive connection left idle after a first request, closed within the idle timeout; a complete request, answered as before.
+- Out of scope: rate limiting, an access log, a request identifier, metrics, `statement_timeout` and `lock_timeout` in Postgres, the size of the connection pool, and pagination of the list endpoints.
+- Points of variation: the three values are constants (noted seam); a deadline per request with `http.ResponseController` is the later option.
+- Hardening: it does not hold the closing of the milestone.
+
 ## Continuous integration
 
-No job is added. The tests of slices 4, 6, 7, and 8 run against the Postgres service container of `build-test`, which applies the migrations before the tests.
+No job is added. The tests of slices 4, 6, 7, 8, and 12 run against the Postgres service container of `build-test`, which applies the migrations before the tests.
 
 ## Out of scope
 
