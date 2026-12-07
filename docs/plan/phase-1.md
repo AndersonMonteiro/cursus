@@ -185,8 +185,9 @@ Each slice has an issue on the milestone that carries the text of the slice, and
 | 11 | Closing: the fixture agent registered | periphery | 7, 8, 9 | [#34](https://github.com/AndersonMonteiro/cursus/issues/34) |
 | 12 | Depth limit on a decoded document | core | none | [#49](https://github.com/AndersonMonteiro/cursus/issues/49) |
 | 13 | Read, write, and idle timeouts on the API server | core | none | [#50](https://github.com/AndersonMonteiro/cursus/issues/50) |
+| 14 | Concurrent first creations of one version | core | none | [#61](https://github.com/AndersonMonteiro/cursus/issues/61) |
 
-Slice 4 has no dependency and can proceed alongside the chain that starts at slice 1. Slices 2 and 3 both follow 1 and can proceed in either order. Slices 7, 8, and 9 can proceed in any order after 6, and slice 10 at any time. Slices 12 and 13 are hardening, have no dependency, and can proceed at any time.
+Slice 4 has no dependency and can proceed alongside the chain that starts at slice 1. Slices 2 and 3 both follow 1 and can proceed in either order. Slices 7, 8, and 9 can proceed in any order after 6, and slice 10 at any time. Slices 12, 13, and 14 are hardening, have no dependency, and can proceed at any time.
 
 ### Delivery groups
 
@@ -200,8 +201,9 @@ Slices 1 and 2 are each delivered by a pull request of their own. The other slic
 | D | 9, 11 | #32, #34 | periphery | none | C |
 | E | 10 | #33 | periphery | none | none |
 | F | 12, 13 | #49, #50 | core | 0003 | none |
+| G | 14 | #61 | core | 0006 | none |
 
-Groups A, B, and E can proceed in parallel. C follows slice 2, A, and B, and D follows C. Slices 1 to 11 are required for the closing condition of the phase. Slices 12 and 13, group F, are hardening: they keep their issues, may be delivered after the phase closes, and do not hold the next phase.
+Groups A, B, and E can proceed in parallel. C follows slice 2, A, and B, and D follows C. Slices 1 to 11 are required for the closing condition of the phase. Slices 12 and 13, group F, and slice 14, group G, are hardening: they keep their issues, may be delivered after the phase closes, and do not hold the next phase.
 
 ### 1. Spec format
 
@@ -307,6 +309,16 @@ Groups A, B, and E can proceed in parallel. C follows slice 2, A, and B, and D f
 - Out of scope: rate limiting, an access log, a request identifier, metrics, `statement_timeout` and `lock_timeout` in Postgres, the size of the connection pool, and pagination of the list endpoints.
 - Points of variation: the three values are constants (noted seam); a deadline per request with `http.ResponseController` is the later option.
 - Hardening: it does not hold the closing of the milestone.
+
+### 14. Concurrent first creations of one version
+
+- Goal: concurrent creations of one version answer what ADR-0006 states: one 201, and 200 or 409 for the others. None answers 422.
+- Context: `TestConcurrentCreationsOfOneVersionYieldOneRow` fails on `main` with "a creation answered 422". PR #51 found it in CI on code it does not touch and measured 30 failures in 300 local runs. `build-test` is a required check, so about one run in ten of any branch fails until this is fixed. The creation in `internal/registry/create.go` reads the version and then, in `insertVersion`, reads the agent. The transaction runs at READ COMMITTED, so each statement sees what was committed up to that statement. With two identical first creations of an agent: request A reads the version and finds none; request B inserts the agent and the version and commits, answering 201; request A reads the agent and finds it; request A carries no `supersedes`, so it answers 422 `invalid_supersedes`, "a later version of an agent carries both supersedes and change_reason". Request A is a repetition of the version B created, which answers 200. No row is written wrong; the defect is the answer. A client that applies one spec from two jobs at once receives a validation error for a valid request. ADR-0006 states that concurrency rests on the keys and that a unique violation answers 409, without a lock. The correction keeps that rule, or changes the ADR in the same PR and states why.
+- Files: `internal/registry/create.go`, `internal/registry/registry_test.go`, `docs/adr/0006-registry-and-creation-in-draft.md` if the rule it states changes or gains a sentence, `docs/plan/phase-1.md` (this slice added as hardening).
+- Acceptance: identical concurrent creations of the first version of an agent answer one 201 and, for each of the others, 200 or 409; one agent, one version, two documents, one transition, and one audit entry are written. A request that is a repetition of a committed version answers 200 whichever statement first sees the commit. The refusals of `supersedes` and `change_reason` for requests that are not repetitions stay as they are, with their tests unchanged. The PR reproduces the failure before the correction and records the count of failures over at least 300 runs of `TestConcurrentCreationsOfOneVersionYieldOneRow` with `-race`, before and after; after, none fails. A test that forces the interleaving above is added if one can be written without a hook in production code; if not, the PR states it and the repeated run is the evidence.
+- Out of scope: the revision that can land after a retirement, which ADR-0006 leaves to the phase that builds retirement; retries inside the API; a change of isolation level; the 409 answered to a unique violation and its message; the audit chain lock of ADR-0005.
+- Points of variation: proposed: read the agent before the version, so a request that finds the agent then reads the version after the commit that created both, with no lock. The alternative is a transaction-level advisory lock per tenant and agent taken before the first read, which changes what ADR-0006 states about concurrency.
+- Hardening: it does not hold the closing of the milestone. It corrects slice 6 (#29) and makes the required `build-test` check reliable.
 
 ## Continuous integration
 
