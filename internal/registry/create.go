@@ -76,6 +76,12 @@ func (r *Registry) createVersion(w http.ResponseWriter, req *http.Request) {
 	var created versionRow
 	status := http.StatusCreated
 	err = r.inTx(req.Context(), func(tx pgx.Tx) error {
+		// The agent is read before the version: a request that finds the
+		// agent then also finds the version committed with it (ADR-0006).
+		_, agentExists, err := loadAgent(req.Context(), tx, c.Tenant, ch.spec.Name)
+		if err != nil {
+			return err
+		}
 		existing, found, err := loadVersion(req.Context(), tx, c.Tenant, ch.spec.Name, ch.hash)
 		if err != nil {
 			return err
@@ -87,7 +93,7 @@ func (r *Registry) createVersion(w http.ResponseWriter, req *http.Request) {
 			created, status = existing, http.StatusOK
 			return errNoWrite
 		}
-		created, err = r.insertVersion(req.Context(), tx, c, ch, body)
+		created, err = r.insertVersion(req.Context(), tx, c, ch, body, agentExists)
 		return err
 	})
 	if err != nil {
@@ -198,21 +204,17 @@ func equalOptional(a, b *string) bool {
 
 // insertVersion writes the agent when this is its first version, the
 // version, its documents, its first transition, and the audit entry, all in
-// tx.
-func (r *Registry) insertVersion(ctx context.Context, tx pgx.Tx, c auth.Claims, ch *checked, body createRequest) (versionRow, error) {
+// tx. agentExists is whether tx found the agent.
+func (r *Registry) insertVersion(ctx context.Context, tx pgx.Tx, c auth.Claims, ch *checked, body createRequest, agentExists bool) (versionRow, error) {
 	agent := ch.spec.Name
-	_, exists, err := loadAgent(ctx, tx, c.Tenant, agent)
-	if err != nil {
-		return versionRow{}, err
-	}
 	switch {
-	case !exists && (body.Supersedes != nil || body.ChangeReason != nil):
+	case !agentExists && (body.Supersedes != nil || body.ChangeReason != nil):
 		return versionRow{}, refuse(http.StatusUnprocessableEntity, apierror.CodeInvalidSupersedes,
 			"the first version of an agent carries neither supersedes nor change_reason")
-	case exists && (body.Supersedes == nil || body.ChangeReason == nil):
+	case agentExists && (body.Supersedes == nil || body.ChangeReason == nil):
 		return versionRow{}, refuse(http.StatusUnprocessableEntity, apierror.CodeInvalidSupersedes,
 			"a later version of an agent carries both supersedes and change_reason")
-	case exists:
+	case agentExists:
 		found, err := versionExists(ctx, tx, c.Tenant, agent, *body.Supersedes)
 		if err != nil {
 			return versionRow{}, err
@@ -229,7 +231,7 @@ func (r *Registry) insertVersion(ctx context.Context, tx pgx.Tx, c auth.Claims, 
 		return versionRow{}, refuse(http.StatusForbidden, apierror.CodeForbidden, d.Refusal)
 	}
 
-	if !exists {
+	if !agentExists {
 		if _, err := tx.Exec(ctx, `INSERT INTO control.agents (tenant, name, created_at, created_by) VALUES ($1, $2, $3, $4)`,
 			c.Tenant, agent, at, c.Subject); err != nil {
 			return versionRow{}, err

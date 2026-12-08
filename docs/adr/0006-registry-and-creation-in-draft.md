@@ -32,6 +32,8 @@ The application role, `cursus_app`, therefore has `USAGE` on the schema and `SEL
 
 Concurrency rests on the keys. Two requests that transition one version at once both compute the next `seq`, and the second insert fails on the primary key; two revisions do the same on `revision`, and two first creations of one agent on `control.agents`. The API answers 409 to a unique violation. A row lock would need the `UPDATE` privilege that the role is denied.
 
+Creation reads the agent and then the version, and under READ COMMITTED each statement sees what was committed before it began. A first creation commits the agent together with its version, so a request that finds the agent also finds that version, and a repetition of a committed version answers 200 whichever of the two reads first sees the commit. A request whose reads both came before the commit fails on the key of `control.agents` and answers 409.
+
 ### What is stored for a spec
 
 `control.versions.spec` holds the spec as the Go types write it back, which is the content the hash covers (ADR-0003), and not the bytes the client sent. Reading a stored spec and decoding it gives the same hash. A document is stored as sent, since its digest is what identifies it and nothing reads it back yet. Both columns are `jsonb`, which cannot hold U+0000; the decoders refuse it (ADR-0003), so a document that decodes is one the store accepts.
@@ -44,7 +46,7 @@ Concurrency rests on the keys. Two requests that transition one version at once 
 2. The spec decodes and validates (ADR-0003, ADR-0004): 422 `invalid_spec` with every fault and its path.
 3. The spec's `name` equals `{agent}`: 422 `name_mismatch`.
 4. The threat model decodes and covers the spec, and the design record decodes: 422 `invalid_threat_model` or `invalid_design_record`, with the faults.
-5. In one transaction: when the agent already holds this hash, the request is compared with the stored version. Equal current document digests, `supersedes`, and `change_reason` answer 200 with the stored version and write nothing; any difference answers 409 `conflict`, and for a document the message points to the revision endpoint. Otherwise the first version of an agent must carry neither `supersedes` nor `change_reason`, a later one must carry both, and `supersedes` must name a version of this agent: 422 `invalid_supersedes`.
+5. In one transaction, which reads the agent and then the version: when the agent already holds this hash, the request is compared with the stored version. Equal current document digests, `supersedes`, and `change_reason` answer 200 with the stored version and write nothing; any difference answers 409 `conflict`, and for a document the message points to the revision endpoint. Otherwise the first version of an agent must carry neither `supersedes` nor `change_reason`, a later one must carry both, and `supersedes` must name a version of this agent: 422 `invalid_supersedes`.
 6. The agent row when it is the first version, the version, the two documents at revision 1, transition 1 to `draft`, and the audit entry are inserted, and the transaction commits: 201 with the version.
 
 The audit entry has the action `version.created`, the refs `agent`, `version`, and `supersedes` when present, and the digests `spec`, `threat_model`, and `design_record`. It is appended last, so a request that fails holds the head of the chain for as little as possible, and a failed append rolls the creation back with a 500.
