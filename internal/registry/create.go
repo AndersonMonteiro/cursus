@@ -204,17 +204,17 @@ func equalOptional(a, b *string) bool {
 
 // insertVersion writes the agent when this is its first version, the
 // version, its documents, its first transition, and the audit entry, all in
-// tx. exists is whether tx found the agent.
-func (r *Registry) insertVersion(ctx context.Context, tx pgx.Tx, c auth.Claims, ch *checked, body createRequest, exists bool) (versionRow, error) {
+// tx. agentExists is whether tx found the agent.
+func (r *Registry) insertVersion(ctx context.Context, tx pgx.Tx, c auth.Claims, ch *checked, body createRequest, agentExists bool) (versionRow, error) {
 	agent := ch.spec.Name
 	switch {
-	case !exists && (body.Supersedes != nil || body.ChangeReason != nil):
+	case !agentExists && (body.Supersedes != nil || body.ChangeReason != nil):
 		return versionRow{}, refuse(http.StatusUnprocessableEntity, apierror.CodeInvalidSupersedes,
 			"the first version of an agent carries neither supersedes nor change_reason")
-	case exists && (body.Supersedes == nil || body.ChangeReason == nil):
+	case agentExists && (body.Supersedes == nil || body.ChangeReason == nil):
 		return versionRow{}, refuse(http.StatusUnprocessableEntity, apierror.CodeInvalidSupersedes,
 			"a later version of an agent carries both supersedes and change_reason")
-	case exists:
+	case agentExists:
 		found, err := versionExists(ctx, tx, c.Tenant, agent, *body.Supersedes)
 		if err != nil {
 			return versionRow{}, err
@@ -231,7 +231,7 @@ func (r *Registry) insertVersion(ctx context.Context, tx pgx.Tx, c auth.Claims, 
 		return versionRow{}, refuse(http.StatusForbidden, apierror.CodeForbidden, d.Refusal)
 	}
 
-	if !exists {
+	if !agentExists {
 		if _, err := tx.Exec(ctx, `INSERT INTO control.agents (tenant, name, created_at, created_by) VALUES ($1, $2, $3, $4)`,
 			c.Tenant, agent, at, c.Subject); err != nil {
 			return versionRow{}, err

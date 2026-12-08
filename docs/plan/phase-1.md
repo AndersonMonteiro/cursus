@@ -322,7 +322,7 @@ Groups A, B, and E can proceed in parallel. C follows slice 2, A, and B, and D f
 
 ## Continuous integration
 
-No job is added. The tests of slices 4, 6, 7, 8, and 12 run against the Postgres service container of `build-test`, which applies the migrations before the tests.
+No job is added. The tests of slices 4, 6, 7, 8, 12, and 14 run against the Postgres service container of `build-test`, which applies the migrations before the tests.
 
 ## Out of scope
 

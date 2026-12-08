@@ -1101,109 +1101,126 @@ func TestConcurrentCreationsOfOneVersionYieldOneRow(t *testing.T) {
 	}
 }
 
-// A locked table stops the creation at its read of it while the test commits
-// an identical creation, placed as rows of the migration role with no audit entry.
 func TestARepetitionAnswers200WhicheverReadFirstSeesTheCommit(t *testing.T) {
 	for _, table := range []string{"control.agents", "control.versions"} {
 		t.Run("the creation waits on "+table, func(t *testing.T) {
-			ctx := context.Background()
-			s := newServer(t, nil)
-
-			// The registry gets connections of its own name, so the wait
-			// below sees this request and no other test of the database.
-			name := unique("waits")
-			cfg := s.app.Config().Copy()
-			cfg.ConnConfig.RuntimeParams["application_name"] = name
-			app, err := pgxpool.NewWithConfig(ctx, cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(app.Close)
-			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-			mux := http.NewServeMux()
-			New(app, audit.NewStore(time.Now), spec.NewValidator(), time.Now, logger).Routes(mux)
-			s.handler = auth.Authenticate(tokenVerifier{}, logger)(mux)
-
-			agent := unique("agent")
-			b := createBody(t, agent)
-			dry := s.do(http.MethodPost, versionsPath(agent)+"?dry_run=true", s.author, b)
-			if dry.Code != http.StatusOK {
-				t.Fatalf("dry run: status = %d, body %s", dry.Code, dry.Body.String())
-			}
-			hash := decode[dryRunResponse](t, dry).Hash
-			before := s.count()
-
-			tx, err := s.migrate.Begin(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = tx.Rollback(ctx) }()
-			if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '10s'`); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := tx.Exec(ctx, `LOCK TABLE `+table+` IN ACCESS EXCLUSIVE MODE`); err != nil {
-				t.Fatalf("lock %s: %v", table, err)
-			}
-
-			answer := make(chan *httptest.ResponseRecorder, 1)
-			go func() {
-				answer <- s.do(http.MethodPost, versionsPath(agent), s.author, b)
-			}()
-			deadline := time.Now().Add(10 * time.Second)
-			for waiting := 0; waiting == 0; {
-				if time.Now().After(deadline) {
-					t.Fatalf("the creation did not wait on %s", table)
-				}
-				time.Sleep(5 * time.Millisecond)
-				if err := s.migrate.QueryRow(ctx,
-					`SELECT count(*) FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'`,
-					name).Scan(&waiting); err != nil {
-					t.Fatal(err)
-				}
-			}
-
-			at := time.Now().UTC()
-			for _, insert := range []struct {
-				sql  string
-				args []any
-			}{
-				{`INSERT INTO control.agents (tenant, name, created_at, created_by) VALUES ($1, $2, $3, 'author-1')`,
-					[]any{s.tenant, agent, at}},
-				{`INSERT INTO control.versions (tenant, agent, hash, spec, created_at, created_by) VALUES ($1, $2, $3, $4, $5, 'author-1')`,
-					[]any{s.tenant, agent, hash, []byte(b["spec"].(json.RawMessage)), at}},
-				{`INSERT INTO control.version_documents (tenant, agent, hash, kind, revision, digest, content, created_at, created_by)
-				  VALUES ($1, $2, $3, 'threat_model', 1, $4, $5, $6, 'author-1')`,
-					[]any{s.tenant, agent, hash, digestOf(t, b["threat_model"].(json.RawMessage), kindThreatModel),
-						[]byte(b["threat_model"].(json.RawMessage)), at}},
-				{`INSERT INTO control.version_documents (tenant, agent, hash, kind, revision, digest, content, created_at, created_by)
-				  VALUES ($1, $2, $3, 'design_record', 1, $4, $5, $6, 'author-1')`,
-					[]any{s.tenant, agent, hash, digestOf(t, b["design_record"].(json.RawMessage), kindDesignRecord),
-						[]byte(b["design_record"].(json.RawMessage)), at}},
-				{`INSERT INTO control.version_transitions (tenant, agent, hash, seq, to_state, actor, occurred_at)
-				  VALUES ($1, $2, $3, 1, 'draft', 'author-1', $4)`,
-					[]any{s.tenant, agent, hash, at}},
-			} {
-				if _, err := tx.Exec(ctx, insert.sql, insert.args...); err != nil {
-					t.Fatalf("place the committed creation: %v", err)
-				}
-			}
-			if err := tx.Commit(ctx); err != nil {
-				t.Fatal(err)
-			}
-
-			rec := <-answer
+			rec, hash := overtakenCreation(t, table)
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status = %d, want 200; body %s", rec.Code, rec.Body.String())
 			}
 			if v := decode[versionResponse](t, rec); v.Hash != hash || v.State != lifecycle.StateDraft {
 				t.Errorf("the repetition returned %+v, want version %s in draft", v, hash)
 			}
-			want := counts{before.agents + 1, before.versions + 1, before.documents + 2, before.transitions + 1, before.audit}
-			if after := s.count(); after != want {
-				t.Errorf("rows after the repetition %+v, want %+v", after, want)
-			}
 		})
 	}
+}
+
+func TestACreationWhoseReadsBothPrecedeTheCommitAnswers409(t *testing.T) {
+	rec, _ := overtakenCreation(t, "")
+	wantError(t, rec, http.StatusConflict, "conflict")
+}
+
+// overtakenCreation answers with a creation that waited while an identical
+// one committed: at its read of table when one is named, at its insert of
+// the agent otherwise. The other creation is rows with no audit entry.
+func overtakenCreation(t *testing.T, table string) (*httptest.ResponseRecorder, string) {
+	ctx := context.Background()
+	s := newServer(t, nil)
+
+	// The registry gets connections of its own name, so the wait
+	// below sees this request and no other test of the database.
+	name := unique("waits")
+	cfg := s.app.Config().Copy()
+	cfg.ConnConfig.RuntimeParams["application_name"] = name
+	app, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Close)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	mux := http.NewServeMux()
+	New(app, audit.NewStore(time.Now), spec.NewValidator(), time.Now, logger).Routes(mux)
+	s.handler = auth.Authenticate(tokenVerifier{}, logger)(mux)
+
+	agent := unique("agent")
+	b := createBody(t, agent)
+	dry := s.do(http.MethodPost, versionsPath(agent)+"?dry_run=true", s.author, b)
+	if dry.Code != http.StatusOK {
+		t.Fatalf("dry run: status = %d, body %s", dry.Code, dry.Body.String())
+	}
+	hash := decode[dryRunResponse](t, dry).Hash
+	before := s.count()
+
+	tx, err := s.migrate.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '10s'`); err != nil {
+		t.Fatal(err)
+	}
+	place := func() {
+		at := time.Now().UTC()
+		for _, insert := range []struct {
+			sql  string
+			args []any
+		}{
+			{`INSERT INTO control.agents (tenant, name, created_at, created_by) VALUES ($1, $2, $3, 'author-1')`,
+				[]any{s.tenant, agent, at}},
+			{`INSERT INTO control.versions (tenant, agent, hash, spec, created_at, created_by) VALUES ($1, $2, $3, $4, $5, 'author-1')`,
+				[]any{s.tenant, agent, hash, []byte(b["spec"].(json.RawMessage)), at}},
+			{`INSERT INTO control.version_documents (tenant, agent, hash, kind, revision, digest, content, created_at, created_by)
+				  VALUES ($1, $2, $3, 'threat_model', 1, $4, $5, $6, 'author-1')`,
+				[]any{s.tenant, agent, hash, digestOf(t, b["threat_model"].(json.RawMessage), kindThreatModel),
+					[]byte(b["threat_model"].(json.RawMessage)), at}},
+			{`INSERT INTO control.version_documents (tenant, agent, hash, kind, revision, digest, content, created_at, created_by)
+				  VALUES ($1, $2, $3, 'design_record', 1, $4, $5, $6, 'author-1')`,
+				[]any{s.tenant, agent, hash, digestOf(t, b["design_record"].(json.RawMessage), kindDesignRecord),
+					[]byte(b["design_record"].(json.RawMessage)), at}},
+			{`INSERT INTO control.version_transitions (tenant, agent, hash, seq, to_state, actor, occurred_at)
+				  VALUES ($1, $2, $3, 1, 'draft', 'author-1', $4)`,
+				[]any{s.tenant, agent, hash, at}},
+		} {
+			if _, err := tx.Exec(ctx, insert.sql, insert.args...); err != nil {
+				t.Fatalf("place the other creation: %v", err)
+			}
+		}
+	}
+
+	if table == "" {
+		place()
+	} else if _, err := tx.Exec(ctx, `LOCK TABLE `+table+` IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatalf("lock %s: %v", table, err)
+	}
+	answer := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		answer <- s.do(http.MethodPost, versionsPath(agent), s.author, b)
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for waiting := 0; waiting == 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("the creation did not wait")
+		}
+		time.Sleep(5 * time.Millisecond)
+		if err := s.migrate.QueryRow(ctx,
+			`SELECT count(*) FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'`,
+			name).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if table != "" {
+		place()
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := <-answer
+	want := counts{before.agents + 1, before.versions + 1, before.documents + 2, before.transitions + 1, before.audit}
+	if after := s.count(); after != want {
+		t.Errorf("rows after the answer %+v, want %+v", after, want)
+	}
+	return rec, hash
 }
 
 func TestClaimsAreRequired(t *testing.T) {
