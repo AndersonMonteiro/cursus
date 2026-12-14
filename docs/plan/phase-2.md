@@ -2,7 +2,7 @@
 
 Milestone: [Phase 2: design](https://github.com/AndersonMonteiro/cursus/milestone/3)
 
-Phase 2 takes the first agent through the spec and design stages. The mechanisms of both stages exist since phase 1: the API creates a version in `draft` only with a spec that validates, a threat model that covers it, and a design record. What this phase adds is the content, which belongs to the demo client: the spec of the first agent, its threat model, and its design record, the document that holds the reasoning behind the autonomy, the run shape, the budgets, and the allowlists the spec states, together with the flow. No mechanism enters, so the phase has no ADR, no Go code, and no migration.
+Phase 2 takes the first agent through the spec and design stages. The mechanisms of both stages exist since phase 1: the API creates a version in `draft` only with a spec that validates, a threat model that covers it, and a design record. What this phase adds is the content, which belongs to the demo client: the spec of the first agent, its threat model, and its design record, the document that holds the reasoning behind the autonomy, the run shape, the budgets, and the allowlists the spec states, together with the flow. No mechanism enters, so the phase has no ADR and no migration, and its only Go code is a test that keeps the files of the agent accepted.
 
 The phase closes when the pull request that carries the design record is merged, which is how the design record is accepted, and the account of the stage shows the first agent created in `draft` through the API with the digest of that design record, and a request without a design record refused with nothing written.
 
@@ -95,13 +95,13 @@ The slices are implemented in order. The three are required for the closing cond
 ### 3. Closing: the first agent created in draft and the account of the design stage
 
 - Goal: the phase's closing condition is shown end to end and written up.
-- Files: `docs/lifecycle/design/README.md`, `docs/lifecycle/spec/README.md` (one sentence).
-- Acceptance: Against the running stack, `agentctl apply` without the design record is refused with nothing written; with the three files it creates `refund-agent` in `draft`; `agentctl audit verify` passes, and the audit entry of the creation carries the digest of the design record. `docs/lifecycle/design/README.md` holds the account of the stage: its artifacts, its control, the commands with their output, and what the design fixes for phase 3, which is the run shape `task`, the two tools with a sensitive effect, and that every run is marked as having read untrusted content from its first step.
-- Out of scope: `README.md`, promotion, runs, and a Go test that pins the hash of the agent.
+- Files: `docs/lifecycle/design/README.md`, `docs/lifecycle/spec/README.md` (one sentence), `cmd/agentctl/refund_agent_test.go`.
+- Acceptance: Against the running stack, `agentctl apply` without the design record is refused with nothing written; with the three files it creates `refund-agent` in `draft`; `agentctl audit verify` passes, and the audit entry of the creation carries the digest of the design record. `docs/lifecycle/design/README.md` holds the account of the stage: its artifacts, its control, the commands with their output, and what the design fixes for phase 3, which is the run shape `task`, the two tools with a sensitive effect, and that every run is marked as having read untrusted content from its first step. A Go test sends the three files of `examples/refund-agent/` through a dry run of the API and compares the hash of the spec and the digests of the two documents with the values the account records. The failure case: the test fails when a file of the agent changes or stops being accepted.
+- Out of scope: `README.md`, promotion, and runs.
 
 ## Continuous integration
 
-No job is added, and no test: the phase changes no Go file. The account of the stage records the hash of the agent and the digests of its documents.
+No job is added. The account of the stage records the hash of the agent and the digests of its documents, and the test of slice 3 runs in the `build-test` job with the others, so a change of a format that the files of the agent no longer pass, or a change of a file without a new run of the account, fails the build.
 
 ## Out of scope
 
