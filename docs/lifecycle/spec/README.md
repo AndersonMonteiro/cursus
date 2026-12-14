@@ -1,6 +1,6 @@
 # Spec stage
 
-The spec stage ends when a version of an agent exists in `draft`. This account shows that transition for the fixture agent of [`examples/fixture-agent/`](../../../examples/fixture-agent/), with the commands that were run and what they printed. The content of the fixture is synthetic; the first agent goes through this stage in phase 2.
+The spec stage ends when a version of an agent exists in `draft`. This account shows that transition for the fixture agent of [`examples/fixture-agent/`](../../../examples/fixture-agent/), with the commands that were run and what they printed. The content of the fixture is synthetic; the first agent goes through this stage together with the design stage, in [the account of that stage](../design/README.md).
 
 ## What the stage produces
 
