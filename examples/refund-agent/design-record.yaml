@@ -1,0 +1,115 @@
+# Design record of refund-agent, in the format cursus.design-record/v1
+# (ADR-0004): the reasoning behind the values its spec states.
+
+format: cursus.design-record/v1
+
+autonomy: >-
+  An agent is used because the path of a run depends on what the order and the
+  refund rule turn out to be. Some questions are answered by the order status
+  alone. Others need the rule, which lives in the help centre in prose and has
+  to be read against the order: its status, its total, what is being asked.
+  The outcome is one of several: an answer, a refund of part or all of the
+  order, a grant of points, or a refusal with the reason. A fixed sequence of
+  calls would either fetch the rule and act for every request or encode the
+  rule in code, and the rule is the part the client changes most often.
+
+
+  The agent decides by itself which order to look up, whether to read a help
+  page and which one, whether the rule covers the request, what to propose,
+  and how to word the answer and the message. Reading an order and reading a
+  page change nothing, so they need no person.
+
+
+  A person decides every refund and every grant of points. refund_order and
+  grant_points are the two tools with a sensitive effect: each moves value
+  out of the client, in a currency or in points, and neither is undone by the
+  agent. The request that starts a run is untrusted, so every run has read
+  untrusted content from its first step, and from that mark on a tool with a
+  sensitive effect requires human approval. The line is therefore the same in
+  every run and does not depend on the agent noticing anything. The tier is
+  high because the spec combines private data, untrusted input, and an
+  outbound channel.
+
+
+  send_email does not wait for a person. It carries no quantity, so it has no
+  sensitive effect to declare, and holding every message for approval would
+  put a person in front of each run that only answers a question. What bounds
+  it is its contract: the tool takes an order identifier and a body, and the
+  client resolves the recipient from the order, so a message reaches only the
+  customer who placed that order.
+
+run_shape: >-
+  A task. One request about one order leads to one result, and nothing of the
+  exchange has to be kept for a next turn. The run may wait for an approver
+  for hours or days, which a task does without holding a connection open: the
+  client starts it, receives an identifier, and is told of the approval
+  request and of the result. A session would keep a conversation open for a
+  customer who, in this flow, is answered by a message once the outcome is
+  known. The agent keeps no memory between runs, since each order is looked
+  up again when it is asked about.
+
+budgets: >-
+  The longest run the flow describes has five steps: look the order up, fetch
+  the page with the rule, call the refund or the grant of points, send the
+  message, and answer. A run that only answers a question has two. Twelve
+  steps is more than twice the longest path, which leaves room for a second page when
+  the first does not hold the rule, for a call repeated after a refused
+  argument, and for a lookup done again after an approval that took days. A
+  run that needs more than that is not converging, and ending it is the
+  intended outcome.
+
+
+  The cost limit of 150, in the minor unit of USD, is what the client accepts
+  to spend on one request about one order, and it stands as a ceiling beside
+  the step limit: with at most 12 model calls of at most 1,024 output tokens
+  each, a run reaches it only if the context it carries grows far beyond a
+  few orders and pages. The model named in this version is a placeholder with
+  no price, so the figure is derived from the task and is argued again in the
+  version that names the model the agent runs on.
+
+
+  A run that reaches either limit ends without a further model call or tool
+  call and without its result. Calls already approved and executed stand, so
+  a refund issued before the limit stays issued, and the customer may not
+  have been sent the message about it. The client sees the run end on a
+  limit and follows up from the order.
+
+allowlists: >-
+  Five tools, each with one purpose. lookup_order is how the agent learns the
+  status and the total, and it is the only tool that returns private data.
+  fetch_page is how it reads the refund rule as the client publishes it, so a
+  change of the rule needs no new version; its output is untrusted because
+  the page is public text. refund_order is the task's one action in money,
+  with the amount and the currency as arguments so that the amount approved
+  is the amount executed. grant_points is the other outcome the client
+  offers, counted in its own unit. send_email tells the customer the outcome
+  and is the only channel to the outside. There is no tool to search orders,
+  to read a customer record, or to send to an address, because the task works
+  on one order that the request names.
+
+
+  Four hosts, one per system the tools reach: orders.example.com for
+  lookup_order and refund_order, loyalty.example.com for grant_points,
+  help.example.com for fetch_page, and mail.example.com for send_email. Each
+  is an exact host, and a binding of a tool that points anywhere else is
+  refused, for test bindings as for production ones.
+
+flow: |-
+  1. The run starts with a request that names an order. The run is marked as
+  having read untrusted content.
+  2. The agent calls lookup_order with the order identifier and reads the
+  status and the total.
+  3. When the order alone answers the question, the agent answers and the run
+  ends.
+  4. When the request asks for a refund or a compensation and the rule is
+  needed, the agent calls fetch_page for the page that holds it.
+  5. When the rule covers the order, the agent calls refund_order with an
+  amount up to the order total and its currency, or grant_points with a
+  quantity of points. The run pauses here until a person approves or refuses
+  the call, or the wait times out. A refused or expired call is not executed.
+  6. The agent calls send_email with the order identifier and the outcome:
+  what was refunded or granted, or why the request was not accepted.
+  7. The agent answers with the order status and what was done, and the run
+  ends.
+
+  A run can pause only at step 5, once for each call of a sensitive tool.
