@@ -37,7 +37,7 @@ The version created here names a placeholder model and carries empty policy and 
 
 ## The environment of the run
 
-The commands below ran on 2026-12-13 against the API of this repository, a Postgres 17.12 container started empty for this run, and the Temporal dev server of `compose.yaml`. Every value is one of the synthetic values of `.env.example`. The database, the roles, the migrations, `.env`, and `agentctl` were prepared as in [the account of the spec stage](../spec/README.md#the-environment-of-the-run), with the container named `cursus-design-stage`.
+The commands below ran on 2026-12-15 against the API of this repository, a Postgres 17.12 container started empty for this run, and the Temporal dev server of `compose.yaml`. Every value is one of the synthetic values of `.env.example`. The database, the roles, the migrations, `.env`, and `agentctl` were prepared as in [the account of the spec stage](../spec/README.md#the-environment-of-the-run), with the container named `cursus-design-stage`.
 
 ```
 $ curl -sS http://127.0.0.1:18000/readyz
@@ -129,8 +129,8 @@ refs    | {                                                                     
         | }
 digests | {                                                                                             +
         |     "spec": "sha256:bb97dc5bf7754e8f3682b75ec55df64df41b5ef0501cbfd61781cc24a75c8e42",        +
-        |     "threat_model": "sha256:b079f93da7baf535195c63298b325a1b8a137ab07e40c0df1c9f5cf4c71fd9a0",+
-        |     "design_record": "sha256:362dd47db1863c57b605507cd8fcb1214d61609ac6f1c8116c5cd0ce8585dccf"+
+        |     "threat_model": "sha256:2a01237c68a16555e222f07aae6e15f623a26fdb33c8304c39ff6d5df6cbe8c2",+
+        |     "design_record": "sha256:ad8155bae656d7e89945967cbaa712c70819e298a2c00296053fdbc59183b7a2"+
         | }
 ```
 
@@ -139,3 +139,5 @@ The digest is computed over the canonical form of the record, so it identifies t
 ## What the stage leaves for the next ones
 
 The version stays in `draft`. The build stage gives the agent a runtime: task runs, the tools of the demo client and their bindings, the marks of a run, and the approval that both sensitive tools wait for. The limits of the sensitive operation policy and the guardrails enter the spec when their sections open, each as a new version of `refund-agent`.
+
+The threat model and the design record rest on properties that the build stage has to provide, listed in [the plan of the phase](../../plan/phase-2.md#what-the-design-fixes-for-phase-3): three of the tools of the demo client, and one of the approval, which is of a call with its arguments. Nothing checks the body of a message in this version, which the threat model records as an accepted risk.

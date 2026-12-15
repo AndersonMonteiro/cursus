@@ -40,6 +40,14 @@ The model is a synthetic placeholder. Phase 3 names the provider and the model, 
 
 The run shape is `task`. Two tools have a sensitive effect, `refund_order` and `grant_points`. The run input is untrusted, so every run of the agent has read untrusted content from its first step, and both tools wait for human approval in every run. `send_email` delivers content outside the client's boundary and has no sensitive effect, so it does not wait; the tool takes an order identifier and resolves the recipient itself, which is what bounds where a message can go. The agent uses no memory between runs.
 
+The threat model and the design record rest on four properties that nothing provides yet, and the plan of phase 3 takes them as requirements. Three are of the tools of the demo client:
+
+- `send_email` resolves the recipient from the order and reads no address from the call.
+- Each of the four tools that take an order identifier decides, from the claims of the end user, whether the requester may read or act on that order.
+- `refund_order` and `grant_points` honour the idempotency key of a dispatch, so a dispatch that is retried has one effect.
+
+One is of Cursus: an approval is of the call with its arguments. The approver is shown the order, the quantity, and the unit read from the arguments, and what is executed is what was approved.
+
 ### Names and files
 
 | Kind | Names |
@@ -82,7 +90,7 @@ The slices are implemented in order. The three are required for the closing cond
 - Files: `examples/refund-agent/agent.yaml`, `examples/refund-agent/threat-model.yaml`.
 - Acceptance: The spec states the values listed under "The first agent" of the plan. A dry run of the spec with `agentctl validate` answers its hash and the three legs. The threat model names, in the `concerns` of at least one threat, each tool with untrusted output, each tool with a sensitive effect, and each of the three legs, and its references to the OWASP Top 10 for LLM Applications (2025), the OWASP Top 10 for Agentic Applications for 2026, and MITRE ATLAS are read at the source when it is written. A dry run with the threat model and the design record of slice 2 answers that the documents were checked. The failure case: a threat model in which no threat names `grant_points` is refused, and the fault names the tool.
 - Out of scope: policies, guardrails, memory, bindings, the real provider and model, and the demo client service.
-- Points of variation: the model is a synthetic placeholder, replaced in phase 3 by a version that supersedes this one (noted seam); the directory may move when the demo client is built (noted seam); the tool set and its declarations are a deliberate commitment that phase 3 builds on.
+- Points of variation: the model is a synthetic placeholder, replaced in phase 3 by a version that supersedes this one (noted seam); the directory may move when the demo client is built (noted seam); the four hosts are synthetic `example.com` names, replaced by a later version when the demo client has addresses (noted seam); the tool set and its declarations are a deliberate commitment that phase 3 builds on.
 
 ### 2. Design record of the first agent
 
@@ -96,12 +104,12 @@ The slices are implemented in order. The three are required for the closing cond
 
 - Goal: the phase's closing condition is shown end to end and written up.
 - Files: `docs/lifecycle/design/README.md`, `docs/lifecycle/spec/README.md` (one sentence), `cmd/agentctl/refund_agent_test.go`.
-- Acceptance: Against the running stack, `agentctl apply` without the design record is refused with nothing written; with the three files it creates `refund-agent` in `draft`; `agentctl audit verify` passes, and the audit entry of the creation carries the digest of the design record. `docs/lifecycle/design/README.md` holds the account of the stage: its artifacts, its control, the commands with their output, and what the design fixes for phase 3, which is the run shape `task`, the two tools with a sensitive effect, and that every run is marked as having read untrusted content from its first step. A Go test sends the three files of `examples/refund-agent/` through a dry run of the API and compares the hash of the spec and the digests of the two documents with the values the account records. The failure case: the test fails when a file of the agent changes or stops being accepted.
+- Acceptance: Against the running stack, `agentctl apply` without the design record is refused with nothing written; with the three files it creates `refund-agent` in `draft`; `agentctl audit verify` passes, and the audit entry of the creation carries the digest of the design record. `docs/lifecycle/design/README.md` holds the account of the stage: its artifacts, its control, the commands with their output, and what the design fixes for phase 3, which is the run shape `task`, the two tools with a sensitive effect, and that every run is marked as having read untrusted content from its first step. A Go test sends the three files of `examples/refund-agent/` through a dry run of the API, compares the hash of the spec and the digests of the two documents with three constants, and checks that the account holds the same three values. The failure case: the test fails when a file of the agent changes or stops being accepted, and when the account records another value.
 - Out of scope: `README.md`, promotion, and runs.
 
 ## Continuous integration
 
-No job is added. The account of the stage records the hash of the agent and the digests of its documents, and the test of slice 3 runs in the `build-test` job with the others, so a change of a format that the files of the agent no longer pass, or a change of a file without a new run of the account, fails the build.
+No job is added. The account of the stage records the hash of the agent and the digests of its documents, and the test of slice 3 runs in the `build-test` job with the others, so a change of a format that the files of the agent no longer pass, or a change of a file whose hash or digest the account does not record, fails the build.
 
 ## Out of scope
 

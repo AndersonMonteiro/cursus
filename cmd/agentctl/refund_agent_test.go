@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/AndersonMonteiro/cursus/internal/spec"
@@ -13,9 +14,10 @@ import (
 // change here is made together with a new run of that account.
 const (
 	refundAgentDir          = "../../examples/refund-agent"
+	refundAgentAccount      = "../../docs/lifecycle/design/README.md"
 	refundAgentHash         = "sha256:bb97dc5bf7754e8f3682b75ec55df64df41b5ef0501cbfd61781cc24a75c8e42"
-	refundAgentThreatModel  = "sha256:b079f93da7baf535195c63298b325a1b8a137ab07e40c0df1c9f5cf4c71fd9a0"
-	refundAgentDesignRecord = "sha256:362dd47db1863c57b605507cd8fcb1214d61609ac6f1c8116c5cd0ce8585dccf"
+	refundAgentThreatModel  = "sha256:2a01237c68a16555e222f07aae6e15f623a26fdb33c8304c39ff6d5df6cbe8c2"
+	refundAgentDesignRecord = "sha256:ad8155bae656d7e89945967cbaa712c70819e298a2c00296053fdbc59183b7a2"
 )
 
 func refundAgentJSON(t *testing.T, name string) []byte {
@@ -69,5 +71,21 @@ func TestTheDocumentsOfTheFirstAgentHaveTheDigestsTheAccountRecords(t *testing.T
 	}
 	if got, err := designRecord.Digest(); err != nil || got != refundAgentDesignRecord {
 		t.Errorf("design record digest = %q, %v; want %q", got, err, refundAgentDesignRecord)
+	}
+}
+
+func TestTheAccountOfTheDesignStageHoldsTheRecordedValues(t *testing.T) {
+	account, err := os.ReadFile(refundAgentAccount)
+	if err != nil {
+		t.Fatalf("read the account: %v", err)
+	}
+	for name, value := range map[string]string{
+		"hash of the spec":            refundAgentHash,
+		"digest of the threat model":  refundAgentThreatModel,
+		"digest of the design record": refundAgentDesignRecord,
+	} {
+		if !strings.Contains(string(account), value) {
+			t.Errorf("the account does not hold the %s, %s", name, value)
+		}
 	}
 }

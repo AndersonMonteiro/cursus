@@ -32,47 +32,53 @@ autonomy: >-
 
 
   send_email does not wait for a person. It carries no quantity, so it has no
-  sensitive effect to declare, and holding every message for approval would
-  put a person in front of each run that only answers a question. What bounds
-  it is its contract: the tool takes an order identifier and a body, and the
-  client resolves the recipient from the order, so a message reaches only the
-  customer who placed that order.
+  sensitive effect to declare, and it is called after the decision that
+  matters: the message reports a refund or a grant that a person approved, or
+  the reason a request was not accepted. Holding it would put a person in
+  front of every refusal, and a second time in front of every refund, for a
+  text that moves no value. What bounds it is its contract: the tool declares
+  an order identifier and a body, and the client's tool resolves the
+  recipient from the order, so a message goes only to the customer who placed
+  that order. Its body is written by the model and nothing checks it in this
+  version, which the threat model records as a risk the design accepts.
 
 run_shape: >-
   A task. One request about one order leads to one result, and nothing of the
   exchange has to be kept for a next turn. The run may wait for an approver
-  for hours or days, which a task does without holding a connection open: the
-  client starts it, receives an identifier, and is told of the approval
-  request and of the result. A session would keep a conversation open for a
-  customer who, in this flow, is answered by a message once the outcome is
-  known. The agent keeps no memory between runs, since each order is looked
-  up again when it is asked about.
+  for hours or days, which is what a task is for: it works toward a result
+  and may wait for an approval, where a session holds a conversation open
+  turn by turn. This flow has no conversation to hold: a request ends in the
+  answer of the run, and in a message when a refund or a compensation was
+  asked for. The agent keeps no memory between runs, since each order is
+  looked up again when it is asked about.
 
 budgets: >-
-  The longest run the flow describes has five steps: look the order up, fetch
-  the page with the rule, call the refund or the grant of points, send the
-  message, and answer. A run that only answers a question has two. Twelve
-  steps is more than twice the longest path, which leaves room for a second page when
-  the first does not hold the rule, for a call repeated after a refused
-  argument, and for a lookup done again after an approval that took days. A
-  run that needs more than that is not converging, and ending it is the
-  intended outcome.
+  The argument counts one step for each action of the agent, a tool call or
+  the final answer. Counted so, the longest run the flow describes has five
+  steps: look the order up, fetch the page with the rule, call the refund or
+  the grant of points, send the message, and answer. A run that only answers
+  a question has two. Twelve is more than twice the longest path, which
+  leaves room for a second page when the first does not hold the rule, for a
+  call repeated after a refused argument, and for a lookup done again after
+  an approval that took days. A run that needs more than that is not
+  converging, and stopping it is the intended outcome. If the runtime counts
+  a step in another way, the figure is argued again with that count.
 
 
   The cost limit of 150, in the minor unit of USD, is what the client accepts
   to spend on one request about one order, and it stands as a ceiling beside
-  the step limit: with at most 12 model calls of at most 1,024 output tokens
-  each, a run reaches it only if the context it carries grows far beyond a
-  few orders and pages. The model named in this version is a placeholder with
-  no price, so the figure is derived from the task and is argued again in the
-  version that names the model the agent runs on.
+  the step limit. The model named in this version is a placeholder with no
+  price, so the figure has no price behind it and is argued again, against
+  the cost of the longest path, in the version that names the model the agent
+  runs on.
 
 
-  A run that reaches either limit ends without a further model call or tool
-  call and without its result. Calls already approved and executed stand, so
-  a refund issued before the limit stays issued, and the customer may not
-  have been sent the message about it. The client sees the run end on a
-  limit and follows up from the order.
+  The design accepts that a run which reaches either limit does not finish
+  its task, and it does not ask for a call already approved and executed to
+  be undone: a refund issued before the limit stays issued, and the customer
+  may not have been sent the message about it. The client is expected to
+  follow up from the order. How a run that reaches a limit ends and how the
+  client learns of it are decided with the runtime.
 
 allowlists: >-
   Five tools, each with one purpose. lookup_order is how the agent learns the
@@ -88,11 +94,12 @@ allowlists: >-
   on one order that the request names.
 
 
-  Four hosts, one per system the tools reach: orders.example.com for
-  lookup_order and refund_order, loyalty.example.com for grant_points,
-  help.example.com for fetch_page, and mail.example.com for send_email. Each
-  is an exact host, and a binding of a tool that points anywhere else is
-  refused, for test bindings as for production ones.
+  Four hosts, one per system the tools are expected to reach:
+  orders.example.com for lookup_order and refund_order, loyalty.example.com
+  for grant_points, help.example.com for fetch_page, and mail.example.com for
+  send_email. Each is an exact host, and the list bounds the test bindings as
+  it bounds the production ones. It does not tie a tool to its host: which
+  tool reaches which of the four is set by the bindings.
 
 flow: |-
   1. The run starts with a request that names an order. The run is marked as
@@ -112,4 +119,5 @@ flow: |-
   7. The agent answers with the order status and what was done, and the run
   ends.
 
-  A run can pause only at step 5, once for each call of a sensitive tool.
+  A run can pause only at point 5 of this list, once for each call of a
+  sensitive tool.

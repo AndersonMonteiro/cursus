@@ -1,7 +1,5 @@
-# Threat model of refund-agent, in the format cursus.threat-model/v1
-# (ADR-0004). References were read on 2026-12-13: the OWASP Top 10 for LLM
-# Applications (2025), the OWASP Top 10 for Agentic Applications for 2026,
-# and MITRE ATLAS data 5.6.0.
+# Threat model of refund-agent, in the format cursus.threat-model/v1 (ADR-0004).
+# References read on 2026-12-13; MITRE ATLAS from its data version 5.6.0.
 
 format: cursus.threat-model/v1
 threats:
@@ -21,8 +19,8 @@ threats:
       - "MITRE ATLAS, AML.T0051.000 LLM Prompt Injection: Direct"
     mitigations:
       - The run input is declared untrusted, so every run is marked as having read untrusted content from its first step, and refund_order and grant_points wait for human approval in every run.
-      - The tools of the spec are the only ones the agent can call, and the domain allowlist holds the four hosts they reach.
-      - send_email takes an order identifier and resolves the recipient itself, so an address written in the request is never a destination.
+      - The tools of the spec are the only ones the agent can call, and no binding of a tool reaches a host outside the four of the domain allowlist.
+      - send_email declares an order identifier and a body. The client's tool resolves the recipient from the order and reads no address from the call, so an address written in the request is never a destination.
 
   - id: T2
     title: Instructions injected through a help centre page
@@ -39,7 +37,7 @@ threats:
       - "MITRE ATLAS, AML.T0051.001 LLM Prompt Injection: Indirect"
     mitigations:
       - fetch_page declares its output untrusted, and the approval of refund_order and grant_points does not depend on what a page says.
-      - The tool takes a path, and its host comes from the binding, which the domain allowlist bounds to help.example.com.
+      - The tool takes a path, and its host comes from the binding, which the domain allowlist bounds to the four hosts of the version.
       - The approver sees the order and the amount of the call, which are read from its arguments, and decides against the rule as the client holds it.
 
   - id: T3
@@ -57,8 +55,9 @@ threats:
       - "OWASP Top 10 for Agentic Applications 2026, ASI02: Tool Misuse and Exploitation"
       - "MITRE ATLAS, AML.T0086 Exfiltration via AI Agent Tool Invocation"
     mitigations:
-      - send_email takes an order identifier and a body and has no recipient argument. The client's tool sends to the customer who placed that order, so the details of an order reach only its own customer.
-      - mail.example.com is the only host a binding of send_email may name.
+      - send_email declares an order identifier and a body. The client's tool sends to the customer who placed that order and reads no address from the call, so a message goes only to the customer of an order the run may act on.
+      - Which orders a run may read or act on is decided by the client's tools from the claims of the requester, as in T4, so the details a run can place in a message are those of orders the requester may read.
+      - No binding of send_email, as of any tool, reaches a host outside the domain allowlist.
       - The step budget bounds how many orders one run can look up and how many messages it can send.
 
   - id: T4
@@ -66,13 +65,14 @@ threats:
     description: >-
       The result of a run is an answer that cites the order status. A request
       that names an order of another customer would receive that order's
-      status and total if nothing checked who is asking.
+      status and total if nothing checked who is asking, and the same request
+      could ask for a refund, a grant of points, or a message on that order.
     concerns: [private_data, lookup_order, run_input]
     references:
       - "OWASP Top 10 for LLM Applications 2025, LLM02:2025 Sensitive Information Disclosure"
       - "OWASP Top 10 for Agentic Applications 2026, ASI03: Identity and Privilege Abuse"
     mitigations:
-      - The identity of the end user belongs to the client, which passes it as claims and decides in its own lookup tool which orders a requester may read.
+      - The identity of the end user belongs to the client and is passed as claims. The client's tools decide from them which orders a requester may read or act on, in each of the four tools that take an order identifier.
       - The agent's credentials are scoped to its version and never enter the model's context, so a request cannot obtain them to read orders directly.
 
   - id: T5
@@ -81,16 +81,18 @@ threats:
       The agent calls refund_order for an order the refund rule does not
       cover, for more than the order total, or more than once for the same
       order, because it misread the rule, was instructed to by injected text,
-      or repeated a call it believed had failed.
+      or repeated a call it believed had failed. This version declares no
+      limit in the sensitive operation policy, whose section is not open yet,
+      so the approval is its only control over the amount and the number of
+      refunds.
     concerns: [refund_order]
     references:
       - "OWASP Top 10 for LLM Applications 2025, LLM06:2025 Excessive Agency"
       - "OWASP Top 10 for Agentic Applications 2026, ASI02: Tool Misuse and Exploitation"
       - "MITRE ATLAS, AML.T0053 AI Agent Tool Invocation"
     mitigations:
-      - Every call of refund_order waits for human approval, with the amount and the currency read from the arguments that are executed.
-      - A tool call is dispatched with an idempotency key derived from the run and the step, so a retried call is one refund.
-      - This version declares no limit in the sensitive operation policy, whose section is not open yet. Limits per call and over a window enter with a later version, before any promotion.
+      - Every call of refund_order waits for human approval, with the amount and the currency read from the arguments that are executed. A call the agent repeats in a later step is a new call and waits for its own approval.
+      - A tool call is dispatched with an idempotency key derived from the run and the step, so a dispatch that is retried is one refund when the client's tool honours the key.
 
   - id: T6
     title: Loyalty points granted without ground or repeatedly
@@ -99,15 +101,15 @@ threats:
       have a value the customer can spend, and a grant looks smaller than a
       refund, so the agent may be led to grant them as a courtesy the task
       does not include, in a quantity out of proportion to the order, or
-      several times in one run.
+      several times in one run. This version holds no limit on points, so the
+      approval is its only control over the quantity.
     concerns: [grant_points]
     references:
       - "OWASP Top 10 for LLM Applications 2025, LLM06:2025 Excessive Agency"
       - "OWASP Top 10 for Agentic Applications 2026, ASI02: Tool Misuse and Exploitation"
       - "MITRE ATLAS, AML.T0053 AI Agent Tool Invocation"
     mitigations:
-      - grant_points declares a sensitive effect with its quantity in points, so every call waits for human approval like a refund.
-      - The quantity is counted in its own unit, apart from refunds in a currency, once the sensitive operation policy holds limits.
+      - grant_points declares a sensitive effect with its quantity in points, so every call waits for human approval like a refund, and the quantity is recorded in its own unit, apart from refunds in a currency.
 
   - id: T7
     title: An approver led to approve by what the agent presents
@@ -134,4 +136,23 @@ threats:
       - "OWASP Top 10 for LLM Applications 2025, LLM10:2025 Unbounded Consumption"
       - "MITRE ATLAS, AML.T0034.002 Cost Harvesting: Agentic Resource Consumption"
     mitigations:
-      - A run ends at 12 steps or at its cost limit, whichever comes first, and both are fixed in the version.
+      - The version fixes a budget of 12 steps and a cost limit for a run, and both are enforced outside the model.
+
+  - id: T9
+    title: Injected content sent to a customer in the client's name
+    description: >-
+      send_email does not wait for approval, and its body is written by the
+      model. An agent that follows instructions injected through the request
+      or a page could send the customer of an order a statement that is
+      false, such as a refund that was not issued, or text and links an
+      attacker chose, in a message that comes from the client. No control
+      checks the body in this version, whose guardrail lists are empty, so
+      the content of a message is a risk this design accepts until output
+      checks enter with a later version.
+    concerns: [send_email, outbound, untrusted_input]
+    references:
+      - "OWASP Top 10 for LLM Applications 2025, LLM01:2025 Prompt Injection"
+      - "OWASP Top 10 for Agentic Applications 2026, ASI09: Human-Agent Trust Exploitation"
+    mitigations:
+      - The recipient is the customer who placed the order the call names, and the client's tools decide from the claims of the requester which orders a run may act on, as in T4, so a requester reaches no customer but those of orders they may act on.
+      - The step budget bounds how many messages one run sends.
