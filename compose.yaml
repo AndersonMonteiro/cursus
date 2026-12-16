@@ -89,8 +89,9 @@ services:
       timeout: 5s
       retries: 20
 
+  # The two Langfuse images are one release and carry the same version.
   langfuse-web:
-    image: langfuse/langfuse:4.97
+    image: langfuse/langfuse:4.95.0
     restart: unless-stopped
     depends_on: *langfuse-depends-on
     environment:
@@ -113,7 +114,7 @@ services:
       start_interval: 5s
 
   langfuse-worker:
-    image: langfuse/langfuse-worker:4.99.0
+    image: langfuse/langfuse-worker:4.95.0
     restart: unless-stopped
     depends_on: *langfuse-depends-on
     environment: *langfuse-env
