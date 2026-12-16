@@ -73,7 +73,7 @@ services:
       retries: 20
 
   temporal:
-    image: temporalio/temporal:1.10.1
+    image: temporalio/temporal:1.10.2
     restart: unless-stopped
     # The dev server keeps its state in SQLite. The file is only initialised
     # when absent, so an image upgrade may need the volume recreated.
@@ -90,7 +90,7 @@ services:
       retries: 20
 
   langfuse-web:
-    image: langfuse/langfuse:4.83.0
+    image: langfuse/langfuse:4.97
     restart: unless-stopped
     depends_on: *langfuse-depends-on
     environment:
@@ -113,7 +113,7 @@ services:
       start_interval: 5s
 
   langfuse-worker:
-    image: langfuse/langfuse-worker:4.83.0
+    image: langfuse/langfuse-worker:4.99.0
     restart: unless-stopped
     depends_on: *langfuse-depends-on
     environment: *langfuse-env
@@ -126,7 +126,7 @@ services:
       start_interval: 5s
 
   clickhouse:
-    image: clickhouse/clickhouse-server:26.3.62.3
+    image: clickhouse/clickhouse-server:26.3.77.6
     restart: unless-stopped
     user: "101:101"
     environment:
@@ -159,7 +159,7 @@ services:
   minio:
     # The image publishes no versioned tags, so it is pinned by digest
     # (MinIO RELEASE.2026-11-16T00-11-40Z).
-    image: cgr.dev/chainguard/minio@sha256:e9cf6b99c226e9539ed0f14b6f00e37b07da153c7ba1f4f8709c807574b471ec
+    image: cgr.dev/chainguard/minio@sha256:28f164c066f5ed71e8735361910308da83c38782dd239e9a1218f515063a4f9c
     restart: unless-stopped
     entrypoint: sh
     # A directory under the data root is a bucket; creating it here avoids a
