@@ -11,6 +11,13 @@ updates:
       default-days: 7
     commit-message:
       prefix: chore
+    labels:
+      - type:chore
+      - scope:periphery
+    groups:
+      gomod:
+        patterns:
+          - "*"
 
   - package-ecosystem: github-actions
     directory: /
@@ -20,6 +27,13 @@ updates:
       default-days: 7
     commit-message:
       prefix: chore
+    labels:
+      - type:chore
+      - scope:periphery
+    groups:
+      github-actions:
+        patterns:
+          - "*"
 
   - package-ecosystem: docker
     directory: /
@@ -29,15 +43,31 @@ updates:
       default-days: 7
     commit-message:
       prefix: chore
+    labels:
+      - type:chore
+      - scope:periphery
+    groups:
+      docker:
+        patterns:
+          - "*"
 
   - package-ecosystem: docker-compose
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
     commit-message:
       prefix: chore
+    labels:
+      - type:chore
+      - scope:periphery
+    # No update-types on the group: an image pinned by digest alone has no
+    # version to classify and would be left out of it.
+    groups:
+      docker-compose:
+        patterns:
+          - "*"
     ignore:
       - dependency-name: postgres
         update-types:
