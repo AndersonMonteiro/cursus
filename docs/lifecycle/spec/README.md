@@ -20,7 +20,7 @@ The conditions are held by the API alone. `agentctl` converts the three YAML fil
 
 ## The environment of the run
 
-The commands below ran on 2026-12-01 against the API of this repository, a Postgres 17.12 container started empty for this run, and the Temporal dev server of `compose.yaml`. Every value is one of the synthetic values of `.env.example`.
+The commands below ran on 2026-12-15 against the API of this repository, a Postgres 17.12 container started empty for this run, and the Temporal dev server of `compose.yaml`. Every value is one of the synthetic values of `.env.example`.
 
 The database was started without the init scripts of `compose.yaml`, so the application role was created by hand with the statements the CI workflow uses, and the three migrations were then applied:
 
@@ -36,9 +36,9 @@ $ q --quiet --set ON_ERROR_STOP=1 \
     --command "GRANT CONNECT ON DATABASE cursus TO cursus_app"
 $ make migrate
 go run -tags postgres github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1 -path migrations -database "postgres://cursus:local-dev-postgres@127.0.0.1:55432/cursus?sslmode=disable" up
-1/u create_schemas (8.3405ms)
-2/u create_audit_entries (18.291292ms)
-3/u create_control_tables (29.716125ms)
+1/u create_schemas (8.462042ms)
+2/u create_audit_entries (18.962708ms)
+3/u create_control_tables (30.392959ms)
 ```
 
 `.env` was a copy of `.env.example` with the Postgres port set to 55432 in `POSTGRES_PORT` and in the two database URLs, and `CURSUS_API_ADDR` set to `127.0.0.1:18000`. The API was started with `make run-api` and answered its readiness probe:
@@ -138,7 +138,7 @@ refs    | {                                                                     
 digests | {                                                                                             +
         |     "spec": "sha256:b22f927c932aa7f9fb0b052f8f6f8f7c93df698185b6c37b399116063a23f7d8",        +
         |     "threat_model": "sha256:268f7fc84624d3f2e10cd47f142d53aa6568c2b4602b38a8566cb9a5f4995f93",+
-        |     "design_record": "sha256:3360cccb21bba0d82f0d090ca0b6973f72faec928bd4d940ade4533753c5987c"+
+        |     "design_record": "sha256:18fd886ccd360925ef5049b624165c229e7d6217782d465de7c4de12e3fa6bdb"+
         | }
 ```
 
