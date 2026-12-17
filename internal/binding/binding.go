@@ -92,7 +92,7 @@ type response struct {
 func toResponse(agent string, r revision) response {
 	return response{
 		Agent: agent, Set: r.Set, Tool: r.Tool, Revision: r.Revision, Removed: r.Removed,
-		URL: r.URL, SecretRef: r.SecretRef, CreatedAt: r.CreatedAt, CreatedBy: r.CreatedBy,
+		URL: r.URL, SecretRef: r.SecretRef, CreatedAt: r.CreatedAt.UTC(), CreatedBy: r.CreatedBy,
 	}
 }
 
