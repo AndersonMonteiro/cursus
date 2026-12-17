@@ -51,8 +51,8 @@ type Request struct {
 
 // Result is how a call ended, with the fields of the access record. ToolType
 // and Effect are empty when the tool is not in the spec, and Host when the
-// set has no binding. Detail explains a refusal or a failure and may quote
-// the arguments or the answer of the tool, so it is content.
+// set has no binding. Detail explains a refusal or a failure to the model
+// and may quote the arguments or the answer of the tool, so it is content.
 type Result struct {
 	Outcome         Outcome
 	Reason          Reason
@@ -81,7 +81,7 @@ func NewDispatcher(registry *Registry, bindings Bindings, credentials Credential
 // condition fails, in the order ADR-0008 states. The error is for a source
 // that could not be read; a refusal and a failure are results.
 func (d *Dispatcher) Dispatch(ctx context.Context, r Request) (Result, error) {
-	res := Result{BindingSet: r.Set, IdempotencyKey: IdempotencyKey(r.Run, r.Step)}
+	res := Result{BindingSet: r.Set, IdempotencyKey: IdempotencyKey(r.Tenant, r.Run, r.Step)}
 	end := func(outcome Outcome, reason Reason, detail string) (Result, error) {
 		res.Outcome, res.Reason, res.Detail = outcome, reason, detail
 		return res, nil
@@ -150,7 +150,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, r Request) (Result, error) {
 		IdempotencyKey: res.IdempotencyKey,
 	})
 	if err != nil {
-		return end(OutcomeFailed, ReasonAdapterError, err.Error())
+		// The error of an adapter may hold an address or a credential, and
+		// Detail goes to the model.
+		return end(OutcomeFailed, ReasonAdapterError, "the tool could not be called")
 	}
 	switch err := tool.CheckResult(output); {
 	case err == nil:

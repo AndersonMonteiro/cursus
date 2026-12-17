@@ -84,6 +84,11 @@ func (v Validator) Validate(s *Spec) (*Result, error) {
 		if v.ToolTypes == nil || !v.ToolTypes.Known(tool.Type) {
 			add("tool type "+strconv.Quote(tool.Type)+" is not registered", "tools", name, "type")
 		}
+		for key, schema := range map[string]json.RawMessage{"input_schema": tool.InputSchema, "output_schema": tool.OutputSchema} {
+			for _, f := range dialectFaults(schema) {
+				add(f.message, slices.Concat([]string{"tools", name, key}, f.location)...)
+			}
+		}
 		if sensitive := tool.Effect.Sensitive; sensitive != nil {
 			if err := resolveArgument(sensitive.Quantity, tool.InputSchema, quantityArgument); err != nil {
 				add(err.Error(), "tools", name, "effect", "sensitive", "quantity")

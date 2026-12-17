@@ -23,6 +23,7 @@ Two points of variation are involved. The registries of tool types and of guardr
 | A tool type is in the registry of tool types, which holds `http` | `/tools/<name>/type` |
 | A guardrail entry names a checker in the registry of checkers, which is empty | `/guardrails/<list>/<index>` |
 | A domain is an exact host name | `/allowlists/domains/<index>` |
+| A tool schema gives `$schema`, wherever the key appears in it, the value `https://json-schema.org/draft/2020-12/schema` and no other | the `$schema` key, under `/tools/<name>/input_schema` or `/tools/<name>/output_schema` |
 | A quantity pointer resolves to a numeric argument that every call carries | `/tools/<name>/effect/sensitive/quantity` |
 | A unit pointer resolves to a string argument that every call carries | `/tools/<name>/effect/sensitive/unit/pointer` |
 | A resource type matches `^[a-z][a-z0-9_]{0,62}$` | `/tools/<name>/effect/resources/<index>/type` |
@@ -33,13 +34,19 @@ A registry is an interface with one method, `Known(name) bool`. The tool types `
 
 An exact host name is one that the IDNA lookup processing of UTS #46 returns unchanged, under STD3 rules with the DNS length limits: lowercase, in ASCII form with valid A-labels, without a trailing dot, a wildcard, a scheme, a port, or a path. An IP address is refused, and so is a name whose last label is a number, which URL parsers read as an IPv4 address. Whether the host exists is not checked.
 
+### The dialect of a tool schema
+
+A tool schema is written in JSON Schema 2020-12 (ADR-0003), and the check against the metaschema does not hold it to that: a schema may name another dialect in `$schema`, and the library that compiles it for a call follows what it names. In draft-07 and earlier the keywords beside `$ref` are ignored, so `properties`, `required`, and `maxLength` written there are read by the pointer rules below and enforced on no call.
+
+Validation therefore reads every key of both schemas of a tool, at any depth, and refuses a `$schema` whose value is not exactly `https://json-schema.org/draft/2020-12/schema`. Every key is read, and not only those where the dialect places a schema, because a reference can make a schema of any part of the document.
+
 ### The quantity pointer, the unit pointer, and the resource pointer
 
 `effect.sensitive.quantity` is an RFC 6901 JSON Pointer into the arguments of the call. Validation resolves it against the tool's `input_schema`, one reference token at a time. At each level the schema must state `type: object`, since `required` binds only a value that is an object, and the token must be a key of `properties` and be listed in `required`. The schema the pointer reaches must state `type` as `integer`, `number`, or a list of only those. Nothing else is followed: a property declared behind `$ref`, `$dynamicRef`, `allOf`, `anyOf`, `oneOf`, `not`, or `if` is not found, and the fault names the keyword. An item of an array cannot be reached, and neither can anything under a boolean schema. The empty pointer, which names the arguments as a whole, is refused whatever the input schema states.
 
 `effect.sensitive.unit.pointer` is resolved by the same rule and must reach a schema that states `type` as `string`. A unit written as `const` reads nothing from the call and has no rule here.
 
-The `pointer` of an entry of `effect.resources` (ADR-0008) is resolved by the same rule. It must reach a schema that states `type` as `integer`, as `string`, or as a list of only those, and one that admits a string must state `maxLength` as a number from 0 to 256. The reference a call carries there is stored, and the bound is what keeps a stored reference short. A `number` is refused, since an identifier is not a fraction.
+The `pointer` of an entry of `effect.resources` (ADR-0008) is resolved by the same rule. It must reach a schema that states `type` as `integer`, as `string`, or as a list of only those, and one that admits a string must state `maxLength` as a number from 0 to 256. The reference a call carries there is stored, and the bound is what keeps a stored reference short; dispatch holds the reference itself to 256 bytes (ADR-0008), since `maxLength` counts characters. A `number` is refused, since an identifier is not a fraction.
 
 A combinator beside `properties` does not refuse the pointer. Keywords of one schema apply together, so a sibling can only narrow a property that `properties` and `required` already make present and numeric.
 
@@ -102,6 +109,8 @@ Templates of both documents are in `docs/templates/`, written in YAML as `agentc
 A spec that `Decode` accepts can still be refused, and a client that checks against the published schema alone does not see these rules before sending. The dry run of creation is where it learns them.
 
 A tool whose quantity sits behind a reference or a combinator has to restate that argument under `properties` to be declared sensitive.
+
+An argument of a tool, or a field of what it returns, cannot be named `$schema`, since the key is refused wherever it holds anything but the dialect. A version stored before the rule keeps its spec, and a tool of it whose schema names another dialect fails each call (ADR-0008).
 
 A tool cannot be named `private_data`, `untrusted_input`, `outbound`, or `run_input`, so a `concerns` entry means one thing. A value added later to `untrusted_inputs` becomes a reserved name with it, and the ADR that adds the value states what happens to a stored spec whose tool already carries that name.
 

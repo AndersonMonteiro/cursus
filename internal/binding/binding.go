@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -274,6 +275,10 @@ func checkBinding(address, ref string) (string, error) {
 	}
 	if u.User != nil {
 		return invalid("url must carry no user information")
+	}
+	// A key pasted into either would be stored for good and shown by GET.
+	if strings.ContainsAny(address, "?#") {
+		return invalid("url must carry no query and no fragment")
 	}
 	host := u.Hostname()
 	if host == "" {

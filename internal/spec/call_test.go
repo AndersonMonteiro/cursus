@@ -121,6 +121,51 @@ func TestASchemaThatDoesNotCompileIsReportedAsSuch(t *testing.T) {
 	}
 }
 
+// An older dialect ignores the keywords beside $ref, so a schema that names
+// one would accept what its properties, required, and maxLength refuse.
+func TestAToolSchemaInAnotherDialectDoesNotCompile(t *testing.T) {
+	beside := func(dialect any) object {
+		return object{
+			"$schema":     dialect,
+			"$ref":        "#/definitions/any",
+			"definitions": object{"any": object{}},
+			"type":        "object",
+			"properties":  object{"order_id": object{"type": "string", "maxLength": 16}},
+			"required":    []any{"order_id"},
+		}
+	}
+	cases := map[string]any{
+		"draft-07":                 beside("http://json-schema.org/draft-07/schema#"),
+		"draft-04":                 beside("http://json-schema.org/draft-04/schema#"),
+		"2019-09":                  beside("https://json-schema.org/draft/2019-09/schema"),
+		"the latest, unnamed":      beside("https://json-schema.org/schema"),
+		"2020-12 over http":        beside("http://json-schema.org/draft/2020-12/schema"),
+		"2020-12 with a fragment":  beside(Dialect + "#"),
+		"a dialect of the client":  beside("https://schemas.example.com/dialect"),
+		"not a string":             beside(7),
+		"in a subschema":           object{"type": "object", "properties": object{"line": beside("http://json-schema.org/draft-07/schema#")}},
+		"under an unknown keyword": object{"$ref": "#/shapes/0", "shapes": []any{beside("http://json-schema.org/draft-07/schema#")}},
+	}
+	for name, schema := range cases {
+		t.Run(name, func(t *testing.T) {
+			var serr *SchemaError
+			if err := toolWith(t, schema, true).CheckArguments(json.RawMessage(`{}`)); !errors.As(err, &serr) || serr.Schema != "input_schema" {
+				t.Errorf("CheckArguments = %v, want a *SchemaError for input_schema", err)
+			}
+			if err := toolWith(t, true, schema).CheckSchemas(); !errors.As(err, &serr) || serr.Schema != "output_schema" {
+				t.Errorf("CheckSchemas = %v, want a *SchemaError for output_schema", err)
+			}
+		})
+	}
+
+	named := toolWith(t, beside(Dialect), true)
+	if err := named.CheckArguments(json.RawMessage(`{"order_id":"A-1"}`)); err != nil {
+		t.Errorf("a schema that names 2020-12: %v", err)
+	}
+	requireFaultAt(t, callFaults(t, named.CheckArguments(json.RawMessage(`{}`))), "/order_id")
+	requireFaultAt(t, callFaults(t, named.CheckArguments(json.RawMessage(`{"order_id":"`+strings.Repeat("9", 17)+`"}`))), "/order_id")
+}
+
 func TestAToolSchemaReadsNoFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "schema.json")
 	if err := os.WriteFile(path, []byte(`{"type":"string"}`), 0o600); err != nil {
@@ -180,5 +225,44 @@ func TestReadResourcesRefusesAnIntegerItCannotStoreAsWritten(t *testing.T) {
 	}
 	if refs, err := tool.ReadResources(json.RawMessage(`{"order_id":"A-1","line":{"number":` + strings.Repeat("7", 256) + `}}`)); err != nil || len(refs) != 1 {
 		t.Errorf("256 digits: %v, %v; want one reference", refs, err)
+	}
+}
+
+// These pass the input schema only when it does not hold the argument to
+// what ADR-0004 asks, as the schema of a version stored before a rule may.
+func TestReadResourcesRefusesAnArgumentThatHoldsNoReference(t *testing.T) {
+	tool := toolWith(t, true, true)
+	tool.Effect.Resources = []Resource{{Type: "order_line", Pointer: "/line/number"}}
+	for name, arguments := range map[string]string{
+		"an absent argument":        `{"order_id":"A-1"}`,
+		"an absent parent":          `{}`,
+		"a parent that is a string": `{"line":"two"}`,
+		"the arguments as a list":   `["A-1"]`,
+		"an object":                 `{"line":{"number":{"value":2}}}`,
+		"a list":                    `{"line":{"number":[2]}}`,
+		"a boolean":                 `{"line":{"number":true}}`,
+		"null":                      `{"line":{"number":null}}`,
+		"a string of 257 bytes":     `{"line":{"number":"` + strings.Repeat("7", 257) + `"}}`,
+		"129 characters of 2 bytes": `{"line":{"number":"` + strings.Repeat("é", 129) + `"}}`,
+		"65 characters of 4 bytes":  `{"line":{"number":"` + strings.Repeat("😀", 65) + `"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			refs, err := tool.ReadResources(json.RawMessage(arguments))
+			requireFaultAt(t, callFaults(t, err), "/line/number")
+			if refs != nil {
+				t.Errorf("references = %v, want none", refs)
+			}
+		})
+	}
+	for name, arguments := range map[string]string{
+		"256 bytes":                 `{"line":{"number":"` + strings.Repeat("7", 256) + `"}}`,
+		"128 characters of 2 bytes": `{"line":{"number":"` + strings.Repeat("é", 128) + `"}}`,
+		"an empty string":           `{"line":{"number":""}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if refs, err := tool.ReadResources(json.RawMessage(arguments)); err != nil || len(refs) != 1 {
+				t.Errorf("%v, %v; want one reference", refs, err)
+			}
+		})
 	}
 }

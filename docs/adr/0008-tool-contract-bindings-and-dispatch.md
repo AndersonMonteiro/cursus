@@ -32,15 +32,15 @@ The contract is written with two types in view, `http` and `mcp`, so that the se
 4. The host of the binding is in `allowlists.domains` of the version, as an exact match: refused, `outside_allowlist`. The binding was checked when it was written, against the versions that existed then; this check is against the version that runs.
 5. The type of the tool has an adapter: failed, `no_adapter`.
 
-Dispatch then asks the source of credentials for the credential of the call, calls the adapter, and checks the result against the output schema. An error of the adapter fails the call with `adapter_error`, and a result outside the schema with `invalid_result`, in which case the result is dropped.
+Dispatch then asks the source of credentials for the credential of the call, calls the adapter, and checks the result against the output schema. An error of the adapter fails the call with `adapter_error`, and a result outside the schema with `invalid_result`, in which case the result is dropped. The text of an adapter's error may hold an address or a credential, so the result of the call carries a fixed text in its place and the model never reads it.
 
-A tool schema passes the metaschema when a version is created and is compiled here (ADR-0003). One that does not compile fails the call with `invalid_tool_schema`: the input schema at step 2, the output schema before the adapter is called, so a tool whose answer could never be accepted is not asked to act. The compiler loads nothing, so a schema that refers to a file or to an address fails to compile and nothing is read; the default loader of the library would open a file. The JSON Schema library stays in `internal/spec`, which exports the two checks.
+A tool schema passes the metaschema when a version is created and is compiled here (ADR-0003). One that does not compile fails the call with `invalid_tool_schema`: the input schema at step 2, the output schema before the adapter is called, so a tool whose answer could never be accepted is not asked to act. The compiler loads nothing, so a schema that refers to a file or to an address fails to compile and nothing is read; the default loader of the library would open a file. A schema that names a dialect other than 2020-12 does not compile either, at any depth: ADR-0004 refuses it when a version is created, and dispatch holds the same rule for a version stored before it. The JSON Schema library stays in `internal/spec`, which exports the two checks.
 
 A call ends `executed`, `refused`, or `failed`. A refusal is a condition of the call that did not hold, and a failure is a call that could not be carried out or whose result could not be accepted. Both are results, which the loop gives back to the model as an error. The Go error of `Dispatch` is kept for a source that could not be read, which the caller retries. The result carries the `untrusted_output` declaration of the tool, the output, and the fields of the access record.
 
 ### Idempotency key
 
-The key of a call is the SHA-256, in lowercase hexadecimal, of three fields written as netstrings in the encoding of ADR-0005: the text `cursus.idempotency/v1`, the identifier of the run, and the number of the step in decimal. One run and step give one key, so a dispatch that is retried carries the key of the first attempt, and a tool that honours it acts once. The key is 64 characters whatever an identifier of a run looks like.
+The key of a call is the SHA-256, in lowercase hexadecimal, of four fields written as netstrings in the encoding of ADR-0005: the text `cursus.idempotency/v1`, the tenant, the identifier of the run, and the number of the step in decimal. One run and step give one key, so a dispatch that is retried carries the key of the first attempt, and a tool that honours it acts once. The tenant is part of the key so that two tenants bound to one endpoint never share a key, whether or not the identifier of a run is unique across tenants. The key is 64 characters whatever an identifier of a run looks like.
 
 ### `effect.resources` and the access record
 
@@ -56,7 +56,7 @@ effect:
 
 The field is optional and is added to `cursus.agent/v1` by addition (ADR-0003), with the validation of ADR-0004. Its list is ordered, like every array of the format that is not a set.
 
-Once the arguments satisfy the input schema, dispatch reads each pointer and returns the references in the order declared, for an executed call as for a refused or a failed one. A call refused as `unknown_tool` or `invalid_arguments` returns none. A string is bounded by the `maxLength` its schema must state. No keyword bounds how an integer is written, so an integer that is not written as plain digits, or is longer than 256 characters, refuses the call with `invalid_arguments`.
+Once the arguments satisfy the input schema, dispatch reads each pointer and returns the references in the order declared, for an executed call as for a refused or a failed one. A call refused as `unknown_tool` or `invalid_arguments` returns none. A reference is a string, or an integer written as plain digits, of at most 256 bytes. The input schema cannot state all of that: `maxLength` counts characters, and no keyword bounds how an integer is written. An argument that holds no such reference, an absent one included, refuses the call with `invalid_arguments`, and no reference of the call is returned.
 
 The result of a dispatch therefore states the type of the tool, its declared effect, the set, the host of the binding, and the resource references. The type and the effect are absent when the tool is not in the spec, and the host when the set has no binding. The record of runs (ADR-0009) stores them with each step.
 
@@ -72,7 +72,7 @@ This record states what the agent asked for through Cursus, with the effect the 
 | `DELETE` of the same path | the same | A revision that removes the binding, and `binding.removed` |
 | `GET /v1/agents/{agent}/bindings` | any subject of the tenant | The current bindings of both sets |
 
-A `PUT` is refused with 422 `invalid_binding` unless the URL uses `https`, carries no user information, and names a host that is not an address, `secret_ref` matches `^[A-Z][A-Z0-9_]{0,62}$`, and one version of the agent that is not retired declares the tool and lists the host. A `PUT` equal to the current revision answers 200 and writes nothing. Another role answers 403, an agent of another tenant 404, and a removal of a binding that does not exist 404. Two changes at once compute the same revision, and the second fails on the primary key and answers 409.
+A `PUT` is refused with 422 `invalid_binding` unless the URL uses `https`, carries no user information, no query, and no fragment, and names a host that is not an address, `secret_ref` matches `^[A-Z][A-Z0-9_]{0,62}$`, and one version of the agent that is not retired declares the tool and lists the host. A `PUT` equal to the current revision answers 200 and writes nothing. Another role answers 403, an agent of another tenant 404, and a removal of a binding that does not exist 404. Two changes at once compute the same revision, and the second fails on the primary key and answers 409.
 
 An audit entry carries the refs `agent`, `set`, `tool`, and `revision`, and the digests `binding` and `binding_previous`: the SHA-256 of `url` and `secret_ref` written as netstrings, for the revision written and for the one it replaces or removes. The address and the reference stay in the table. `GET` shows the reference and nothing resolves it here; the secret it names is the subject of ADR-0011.
 
@@ -80,11 +80,11 @@ An audit entry carries the refs `agent`, `set`, `tool`, and `revision`, and the 
 
 **A contract per type.** Each type would receive exactly what it needs. The policy, the marks of a run, and the record of a call would then read a different shape for each type, and a type added later would bring its own checks. One contract keeps every check in dispatch and leaves an adapter only the transport.
 
-**Compiling tool schemas when a version is created.** A schema that does not compile would be refused before any run. It would also refuse stored versions that were accepted under the metaschema alone, which changes which documents `cursus.agent/v1` accepts. Compiling at dispatch changes no stored version, and the seam stays open for creation to compile as well, by refusing new versions only.
+**Compiling tool schemas when a version is created.** A schema that does not compile would be refused before any run. Compiling at dispatch is what a version already stored needs in any case, and the seam stays open for creation to compile as well. One refusal is at creation already, the dialect, because the pointer rules of ADR-0004 are not sound without it.
 
 **A random idempotency key stored with the step.** The key would say nothing about the run. It would have to be written before the call and read again on a retry, which adds a write to every dispatch. A derived key needs no store and is the same wherever it is computed.
 
-**The key as the run and the step in clear.** Readable in the logs of a tool. Its length and its characters would follow the identifier of a run, which another ADR decides, and a tool that limits the header would constrain that decision.
+**The key as the tenant, the run, and the step in clear.** Readable in the logs of a tool. Its length and its characters would follow the identifier of a run, which another ADR decides, and a tool that limits the header would constrain that decision.
 
 **Bindings inside the version.** One document would hold everything an agent executes with. An address or a rotated secret would then be a new version, evaluated and approved again, and one version could not serve under a test set and a production set.
 
@@ -102,6 +102,6 @@ Changing the derivation of the idempotency key gives a retry in flight a key its
 
 A binding is checked against the versions that exist when it is written. A version created later with a narrower allowlist keeps the binding and has its calls refused at dispatch with `outside_allowlist`, which is where the allowlist of the version that runs is enforced.
 
-A binding can be set for a tool of a draft, and nothing in this decision requires an approval of a production binding beyond the role of the request. A binding names its secret by reference, and a reference that resolves to nothing is found at dispatch (ADR-0011).
+A binding can be set for a tool of a draft, and nothing in this decision requires an approval of a production binding beyond the role of the request. A binding names its secret by reference, and a reference that resolves to nothing is found at dispatch (ADR-0011). A tool whose endpoint needs a query cannot be bound; a key pasted into a query or a fragment would be stored in a table that is never changed and shown by `GET`.
 
 Reversing the insert-only rule for bindings means granting `UPDATE` on the table, which the test of the privileges of the application role would then refuse.

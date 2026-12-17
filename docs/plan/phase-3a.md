@@ -24,7 +24,7 @@ A step is one tool call or the final answer. An action with three tool calls tak
 | `stopped` | A limit was reached: `max_steps` or `max_cost` |
 | `failed` | `model_refusal`, `model_error`, `output_truncated`, `not_started`, or `internal` |
 
-`waiting` and `cancelled` are named for 3b. A step is a `tool_call` or an `answer`, and its outcome is `executed`, `refused`, or `failed`. A refusal carries one reason: `unknown_tool`, `invalid_arguments`, `sensitive_effect`, `no_binding`, or `outside_allowlist`. A refused or failed call goes back to the model as an error result, and the run continues.
+`waiting` and `cancelled` are named for 3b. A step is a `tool_call` or an `answer`, and its outcome is `executed`, `refused`, or `failed`. A refusal carries one reason: `unknown_tool`, `invalid_arguments`, `sensitive_effect`, `no_binding`, or `outside_allowlist`. A failed call carries one too: `invalid_tool_schema`, `no_adapter`, `adapter_error`, or `invalid_result`. A refused or failed call goes back to the model as an error result, and the run continues.
 
 The content of a run, which is its input, the messages exchanged with the model, and the arguments and results of tool calls, is stored in Postgres apart from the audit entries. Workflow history carries identifiers, digests, and counts, never content, so erasing content is a deletion in one table and the payload limits of Temporal do not bound a tool result.
 

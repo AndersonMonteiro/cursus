@@ -170,8 +170,8 @@ func TestDispatchCallsTheAdapterAndReturnsItsResult(t *testing.T) {
 	if call.Credential.Token != "synthetic-credential" {
 		t.Errorf("the adapter received the credential %+v", call.Credential)
 	}
-	if call.IdempotencyKey != IdempotencyKey("run-1", 3) || res.IdempotencyKey != call.IdempotencyKey {
-		t.Errorf("key of the call = %q, of the result = %q, want %q", call.IdempotencyKey, res.IdempotencyKey, IdempotencyKey("run-1", 3))
+	if want := IdempotencyKey("tenant-a", "run-1", 3); call.IdempotencyKey != want || res.IdempotencyKey != want {
+		t.Errorf("key of the call = %q, of the result = %q, want %q", call.IdempotencyKey, res.IdempotencyKey, want)
 	}
 	if len(f.credentials.requests) != 1 || f.credentials.requests[0].Run != "run-1" {
 		t.Errorf("the credential source saw %+v", f.credentials.requests)
@@ -213,6 +213,33 @@ func TestDispatchEndsACallBeforeTheAdapter(t *testing.T) {
 			name:    "an input schema that does not compile",
 			tool:    func(tool *spec.Tool) { tool.InputSchema = json.RawMessage(`{"$ref":"#/$defs/missing"}`) },
 			outcome: OutcomeFailed, reason: ReasonInvalidToolSchema, toolType: "http",
+		},
+		{
+			name: "an input schema in an older dialect",
+			tool: func(tool *spec.Tool) {
+				tool.InputSchema = json.RawMessage(`{"$schema":"http://json-schema.org/draft-07/schema#","$ref":"#/definitions/any","definitions":{"any":{}},
+					"type":"object","properties":{"order_id":{"type":"string","maxLength":32}},"required":["order_id"]}`)
+			},
+			change:  func(f *fixture) { f.request.Arguments = json.RawMessage(`{}`) },
+			outcome: OutcomeFailed, reason: ReasonInvalidToolSchema, toolType: "http",
+		},
+		{
+			name: "a resource argument the input schema did not require",
+			tool: func(tool *spec.Tool) {
+				tool.InputSchema = json.RawMessage(`{"type":"object","properties":{"order_id":{"type":"string","maxLength":32}}}`)
+			},
+			change:  func(f *fixture) { f.request.Arguments = json.RawMessage(`{}`) },
+			outcome: OutcomeRefused, reason: ReasonInvalidArguments, toolType: "http",
+		},
+		{
+			name: "a resource argument longer in bytes than a reference may be",
+			tool: func(tool *spec.Tool) {
+				tool.InputSchema = json.RawMessage(`{"type":"object","properties":{"order_id":{"type":"string","maxLength":256}},"required":["order_id"]}`)
+			},
+			change: func(f *fixture) {
+				f.request.Arguments = json.RawMessage(`{"order_id":"` + strings.Repeat("\u00e9", 129) + `"}`)
+			},
+			outcome: OutcomeRefused, reason: ReasonInvalidArguments, toolType: "http",
 		},
 		{
 			name:    "a set without a binding for the tool",
@@ -280,11 +307,15 @@ func TestDispatchEndsACallBeforeTheAdapter(t *testing.T) {
 
 func TestDispatchFailsACallWhoseAdapterFails(t *testing.T) {
 	f := newFixture(t, nil)
-	f.adapter.answer, f.adapter.err = nil, errors.New("the tool answered 503")
+	f.adapter.answer = nil
+	f.adapter.err = errors.New(`Post "https://orders.example.com/tools/lookup_order": 401 for the token synthetic-credential`)
 	res := f.dispatch(t)
 
 	if res.Outcome != OutcomeFailed || res.Reason != ReasonAdapterError {
 		t.Errorf("outcome = %s, reason = %s; want failed, adapter_error", res.Outcome, res.Reason)
+	}
+	if res.Detail == "" || strings.Contains(res.Detail, "synthetic-credential") || strings.Contains(res.Detail, "orders.example.com") {
+		t.Errorf("detail = %q, want a text that holds nothing of the error of the adapter", res.Detail)
 	}
 	if len(f.adapter.calls) != 1 || res.Output != nil {
 		t.Errorf("calls = %d, output = %s", len(f.adapter.calls), res.Output)
@@ -363,22 +394,24 @@ func TestACallRefusedForItsArgumentsReturnsNoReference(t *testing.T) {
 }
 
 func TestOneRunAndStepGiveOneKey(t *testing.T) {
-	key := IdempotencyKey("run-1", 3)
+	key := IdempotencyKey("tenant-a", "run-1", 3)
 	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(key) {
 		t.Errorf("key = %q, want 64 hexadecimal digits", key)
 	}
-	// Computed outside Go: printf '21:cursus.idempotency/v1,5:run-1,1:3,' | shasum -a 256
-	if want := "9e24c11d24297cd48db3055d52bbc81ed2126e63cdd2f0312301b932106808a8"; key != want {
+	// Computed outside Go: printf '21:cursus.idempotency/v1,8:tenant-a,5:run-1,1:3,' | shasum -a 256
+	if want := "83f98d37be919916836fc633cedb1fbd088adac2d9802c6b53ad6cbf32e57052"; key != want {
 		t.Errorf("key = %s, want %s: the derivation is fixed by ADR-0008", key, want)
 	}
-	if again := IdempotencyKey("run-1", 3); again != key {
+	if again := IdempotencyKey("tenant-a", "run-1", 3); again != key {
 		t.Errorf("one run and step gave %s and %s", key, again)
 	}
-	seen := map[string]string{key: "run-1, step 3"}
+	seen := map[string]string{key: "tenant-a, run-1, step 3"}
 	for name, other := range map[string]string{
-		"another step":             IdempotencyKey("run-1", 4),
-		"another run":              IdempotencyKey("run-2", 3),
-		"digits moved to the step": IdempotencyKey("run-", 13),
+		"another step":                   IdempotencyKey("tenant-a", "run-1", 4),
+		"another run":                    IdempotencyKey("tenant-a", "run-2", 3),
+		"the same run of another tenant": IdempotencyKey("tenant-b", "run-1", 3),
+		"digits moved to the step":       IdempotencyKey("tenant-a", "run-", 13),
+		"text moved to the run":          IdempotencyKey("tenant-", "arun-1", 3),
 	} {
 		if earlier, taken := seen[other]; taken {
 			t.Errorf("%s has the key of %s", name, earlier)

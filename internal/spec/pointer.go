@@ -41,7 +41,7 @@ type argument struct {
 }
 
 // MaxResourceLength bounds a resource reference: the maxLength a string
-// argument must state, and the digits of an integer one.
+// argument must state, and the bytes of the reference a call carries.
 const MaxResourceLength = 256
 
 var (

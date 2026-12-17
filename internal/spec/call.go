@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -55,6 +56,42 @@ func (t Tool) CheckSchemas() error {
 	return err
 }
 
+// Dialect is the only value a tool schema may give $schema, at any depth.
+const Dialect = "https://json-schema.org/draft/2020-12/schema"
+
+// dialectFaults reports every $schema key of a tool schema that names
+// another dialect. The library compiles a schema under the dialect it
+// names, and an older one ignores the keywords beside $ref, which the
+// pointer rules of ADR-0004 read as enforced. Every key is read, since a
+// reference can make a schema of any part of the document.
+func dialectFaults(schema json.RawMessage) []located {
+	var doc any
+	if err := json.Unmarshal(schema, &doc); err != nil {
+		return nil
+	}
+	var found []located
+	var walk func(node any, location []string)
+	walk = func(node any, location []string) {
+		switch v := node.(type) {
+		case map[string]any:
+			for key, value := range v {
+				at := append(slices.Clone(location), key)
+				if key == "$schema" && value != Dialect {
+					found = append(found, located{at, "a tool schema is written in " + Dialect + " and names no other dialect"})
+					continue
+				}
+				walk(value, at)
+			}
+		case []any:
+			for i, value := range v {
+				walk(value, append(slices.Clone(location), strconv.Itoa(i)))
+			}
+		}
+	}
+	walk(doc, nil)
+	return found
+}
+
 type noLoader struct{}
 
 func (noLoader) Load(url string) (any, error) {
@@ -65,6 +102,9 @@ func compileToolSchema(name string, schema json.RawMessage) (*jsonschema.Schema,
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schema))
 	if err != nil {
 		return nil, &SchemaError{Schema: name, Err: err}
+	}
+	if other := dialectFaults(schema); len(other) > 0 {
+		return nil, &SchemaError{Schema: name, Err: errors.New(joinFaults(sortedFaults(other)))}
 	}
 	c := jsonschema.NewCompiler()
 	c.DefaultDraft(jsonschema.Draft2020)
@@ -119,9 +159,10 @@ func check(name string, schema, value json.RawMessage) error {
 
 // ReadResources returns the reference at each pointer of effect.resources,
 // in the order declared. It is called with arguments that CheckArguments
-// accepted. A *ValidationError reports an integer that is not written as
-// plain digits or is longer than MaxResourceLength, which the input schema
-// cannot bound.
+// accepted. A *ValidationError reports an argument that holds no reference:
+// one that is absent, is neither a string nor an integer written as plain
+// digits, or is longer than MaxResourceLength bytes, which maxLength does
+// not bound since it counts characters.
 func (t Tool) ReadResources(arguments json.RawMessage) ([]ResourceReference, error) {
 	if len(t.Effect.Resources) == 0 {
 		return nil, nil
@@ -140,28 +181,25 @@ func (t Tool) ReadResources(arguments json.RawMessage) ([]ResourceReference, err
 		if err != nil {
 			return nil, fmt.Errorf("resource pointer %q: %w", resource.Pointer, err)
 		}
+		// An argument that is absent reads as nil, like one that is null.
 		value := root
 		for _, tok := range tokens {
 			object, _ := value.(map[string]any)
-			next, ok := object[tok]
-			if !ok {
-				return nil, fmt.Errorf("resource pointer %q reaches nothing in the arguments", resource.Pointer)
-			}
-			value = next
+			value = object[tok]
 		}
+		const rule = "a resource is a string or an integer written as digits, of at most "
+		ref, ok := "", false
 		switch v := value.(type) {
 		case string:
-			refs = append(refs, ResourceReference{Type: resource.Type, Ref: v})
+			ref, ok = v, true
 		case json.Number:
-			if !plainInteger(v.String()) {
-				found = append(found, located{tokens, "a resource is an integer written as digits, at most " +
-					strconv.Itoa(MaxResourceLength) + " characters"})
-				continue
-			}
-			refs = append(refs, ResourceReference{Type: resource.Type, Ref: v.String()})
-		default:
-			return nil, fmt.Errorf("resource pointer %q reaches neither a string nor an integer", resource.Pointer)
+			ref, ok = v.String(), plainInteger(v.String())
 		}
+		if !ok || len(ref) > MaxResourceLength {
+			found = append(found, located{tokens, rule + strconv.Itoa(MaxResourceLength) + " bytes"})
+			continue
+		}
+		refs = append(refs, ResourceReference{Type: resource.Type, Ref: ref})
 	}
 	if len(found) > 0 {
 		return nil, &ValidationError{Faults: sortedFaults(found)}
@@ -171,7 +209,7 @@ func (t Tool) ReadResources(arguments json.RawMessage) ([]ResourceReference, err
 
 func plainInteger(s string) bool {
 	digits := strings.TrimPrefix(s, "-")
-	if digits == "" || len(s) > MaxResourceLength {
+	if digits == "" {
 		return false
 	}
 	return !strings.ContainsFunc(digits, func(r rune) bool { return r < '0' || r > '9' })

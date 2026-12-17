@@ -154,3 +154,62 @@ func TestHashIsUnchangedByTheResourcesField(t *testing.T) {
 		t.Errorf("the order of the list did not change the hash")
 	}
 }
+
+func TestValidateRefusesAToolSchemaThatNamesAnotherDialect(t *testing.T) {
+	cases := []struct {
+		name   string
+		schema string
+		change func(t *testing.T, schema object)
+		path   string
+	}{
+		{"draft-07 at the root of the input schema", "input_schema", func(t *testing.T, s object) {
+			s["$schema"] = "http://json-schema.org/draft-07/schema#"
+		}, "/tools/lookup_order/input_schema/$schema"},
+		{"draft-07 at the root of the output schema", "output_schema", func(t *testing.T, s object) {
+			s["$schema"] = "http://json-schema.org/draft-07/schema#"
+		}, "/tools/lookup_order/output_schema/$schema"},
+		{"2019-09 in a property", "input_schema", func(t *testing.T, s object) {
+			in(t, s, "properties", "order_id")["$schema"] = "https://json-schema.org/draft/2019-09/schema"
+		}, "/tools/lookup_order/input_schema/properties/order_id/$schema"},
+		{"2020-12 written with a fragment", "input_schema", func(t *testing.T, s object) {
+			s["$schema"] = Dialect + "#"
+		}, "/tools/lookup_order/input_schema/$schema"},
+		{"under a keyword the dialect does not define", "input_schema", func(t *testing.T, s object) {
+			s["definitions"] = object{"id": object{"$schema": "http://json-schema.org/draft-04/schema#"}}
+		}, "/tools/lookup_order/input_schema/definitions/id/$schema"},
+		{"in an item of a list", "output_schema", func(t *testing.T, s object) {
+			s["allOf"] = []any{object{}, object{"$schema": "http://json-schema.org/draft-07/schema#"}}
+		}, "/tools/lookup_order/output_schema/allOf/1/$schema"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := validDocument(t)
+			tc.change(t, in(t, doc, "tools", "lookup_order", tc.schema))
+			result, err := NewValidator().Validate(decoded(t, doc))
+			faults := validationFaults(t, result, err)
+			if len(faults) != 1 {
+				t.Errorf("faults = %v, want one", faults)
+			}
+			faultAt(t, faults, tc.path)
+		})
+	}
+
+	doc := validDocument(t)
+	in(t, doc, "tools", "lookup_order", "input_schema")["$schema"] = Dialect
+	in(t, doc, "tools", "lookup_order", "output_schema")["$schema"] = Dialect
+	if _, err := NewValidator().Validate(decoded(t, doc)); err != nil {
+		t.Errorf("a tool schema that names 2020-12: %v", err)
+	}
+}
+
+// The case the rule exists for: under draft-07 the pointer rule would read
+// properties, required, and maxLength that the compiled schema ignores.
+func TestValidateRefusesAResourceDeclaredUnderAnOlderDialect(t *testing.T) {
+	doc := withResource(t, "order", "/order_id")
+	schema := in(t, doc, "tools", "lookup_order", "input_schema")
+	schema["$schema"] = "http://json-schema.org/draft-07/schema#"
+	schema["$ref"] = "#/definitions/any"
+	schema["definitions"] = object{"any": object{}}
+	result, err := NewValidator().Validate(decoded(t, doc))
+	faultAt(t, validationFaults(t, result, err), "/tools/lookup_order/input_schema/$schema")
+}
