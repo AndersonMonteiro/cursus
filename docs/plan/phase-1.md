@@ -86,7 +86,7 @@ A spec with all three legs must declare `risk_tier: high`. A lower declaration i
 
 Validation checks tool types and guardrail checker names against two registries. In phase 1 the registry of tool types holds `http`, and the registry of checkers is empty, so a phase 1 spec carries empty guardrail lists and one that names a checker is refused. Adding guardrails to an agent later is a new version.
 
-The tool type `agent` enters in phase 3 with the ADR on delegation. That ADR names the field that identifies the delegated agent, states how the structural check reads the declarations of that agent, and refuses `untrusted_output: false` on such a tool, since what a delegated agent returns is untrusted content for the run that called it.
+The tool type `agent` enters with the ADR on delegation, when an agent requires it. That ADR names the field that identifies the delegated agent, states how the structural check reads the declarations of that agent, and refuses `untrusted_output: false` on such a tool, since what a delegated agent returns is untrusted content for the run that called it.
 
 ### Policies, allowlist, and bindings
 
