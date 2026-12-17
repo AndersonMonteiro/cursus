@@ -40,7 +40,7 @@ The model is a synthetic placeholder. Phase 3 names the provider and the model, 
 
 The run shape is `task`. Two tools have a sensitive effect, `refund_order` and `grant_points`. The run input is untrusted, so every run of the agent has read untrusted content from its first step, and both tools wait for human approval in every run. `send_email` delivers content outside the client's boundary and has no sensitive effect, so it does not wait; the tool takes an order identifier and resolves the recipient itself, which is what bounds where a message can go. The agent uses no memory between runs.
 
-The threat model and the design record rest on four properties that nothing provides yet, and the plan of phase 3 takes them as requirements. Three are of the tools of the demo client:
+The threat model and the design record rest on four properties that nothing provides yet, and the plans of phase 3 take them as requirements. Three are of the tools of the demo client:
 
 - `send_email` resolves the recipient from the order and reads no address from the call.
 - Each of the four tools that take an order identifier decides, from the claims of the end user, whether the requester may read or act on that order.

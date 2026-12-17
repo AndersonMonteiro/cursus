@@ -27,7 +27,7 @@ Two points of variation are involved. The registries of tool types and of guardr
 | A unit pointer resolves to a string argument that every call carries | `/tools/<name>/effect/sensitive/unit/pointer` |
 | A spec with all three legs declares `risk_tier: high` | `/risk_tier` |
 
-A registry is an interface with one method, `Known(name) bool`. The tool type `agent` is outside the registry until the ADR on delegation adds it. A validator without a registry knows no name. A guardrail entry is read as a string that names a checker; the schema of ADR-0003 still accepts only empty lists, so this rule is reached once a later phase opens them.
+A registry is an interface with one method, `Known(name) bool`. The tool types `mcp` and `agent` are outside the registry until the ADR of each adds it. A validator without a registry knows no name. A guardrail entry is read as a string that names a checker; the schema of ADR-0003 still accepts only empty lists, so this rule is reached once a later phase opens them.
 
 An exact host name is one that the IDNA lookup processing of UTS #46 returns unchanged, under STD3 rules with the DNS length limits: lowercase, in ASCII form with valid A-labels, without a trailing dot, a wildcard, a scheme, a port, or a path. An IP address is refused, and so is a name whose last label is a number, which URL parsers read as an IPv4 address. Whether the host exists is not checked.
 
