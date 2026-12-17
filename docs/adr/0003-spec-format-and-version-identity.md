@@ -31,7 +31,7 @@ tools:
     description: <text>
     input_schema: <JSON Schema>
     output_schema: <JSON Schema>
-    effect: {kind: read | write | send, sensitive: {quantity, unit}}
+    effect: {kind: read | write | send, sensitive: {quantity, unit}, resources: [{type, pointer}]}
     private_data: <bool>
     untrusted_output: <bool>
 allowlists: {domains: [...]}
@@ -42,7 +42,7 @@ memory: {}
 
 The definition of the format is a JSON Schema in draft 2020-12, kept in `internal/spec/schema.json` and embedded in the binary. The Go types of `internal/spec` mirror it, and a test fails when the two name different fields.
 
-Every object is closed, so an unknown field is refused. No field has a default, and every field above is required, with one exception: `effect.sensitive`, whose presence is what makes an effect sensitive. A section that could be left out would have an implied default, and a default introduced or changed later would alter the meaning of a spec whose hash stays the same. For the same reason one spec has one writing of each section, which the hash depends on.
+Every object is closed, so an unknown field is refused. No field has a default, and every field above is required, with two exceptions. The first is `effect.sensitive`, whose presence is what makes an effect sensitive. The second is `effect.resources`, which states where a call carries the identifiers of what the tool touches (ADR-0008). When present it is a list of one or more entries, each with a `type` and a `pointer`, and the empty list is refused, so a tool without resources has one writing. A section that could be left out would have an implied default, and a default introduced or changed later would alter the meaning of a spec whose hash stays the same. For the same reason one spec has one writing of each section, which the hash depends on.
 
 `tools` is a map keyed by tool name. It is the tool allowlist of the agent, and a map keeps the order of tools out of the content. The three declarations of a tool, `effect`, `private_data`, and `untrusted_output`, are required on every tool. `effect.sensitive` holds `quantity`, a JSON Pointer into the arguments of the call, and `unit`, which is either `{pointer: <JSON Pointer>}` or `{const: <text>}`. `budgets.max_cost.amount` is an integer in the minor unit of `currency`, and `currency` is three uppercase letters. `untrusted_inputs` accepts the value `run_input`.
 
@@ -86,7 +86,7 @@ Normalization covers what two writings of one spec may differ in:
 - the writing of a number. A number is the double it names, as in RFC 8785, so `0.2`, `0.20`, and `2e-1` are one writing, and so are two literals too close for a double to tell apart;
 - the order and the repetition of entries in `allowlists.domains` and `untrusted_inputs`, the two arrays of the format that are sets. They are sorted in the order RFC 8785 gives to keys, by UTF-16 code unit, and repeated entries are dropped.
 
-Everything else is left as written. Every other array keeps its order, including `required`, `enum`, and any array inside a tool schema or inside `model.parameters`, so two tool schemas that differ only in the order of `required` are two versions. The content of a string is not changed: no case is folded and no Unicode normalization is applied, and the rule on how a domain is written belongs to validation (ADR-0004). A tool schema is compared as data and not by what it accepts, so two schemas that accept the same values under different keywords are two versions.
+Everything else is left as written. Every other array keeps its order, including `effect.resources`, `required`, `enum`, and any array inside a tool schema or inside `model.parameters`, so two tool schemas that differ only in the order of `required` are two versions. The content of a string is not changed: no case is folded and no Unicode normalization is applied, and the rule on how a domain is written belongs to validation (ADR-0004). A tool schema is compared as data and not by what it accepts, so two schemas that accept the same values under different keywords are two versions.
 
 Two refusals of `Decode` exist for identity. A document in which one object holds the same key twice is refused, with a fault at the path of each repeated key; keys are compared after their escapes are read. A document that RFC 8785 cannot write is refused at the root: one with an escaped surrogate that has no pair, or with a number beyond the range of a double. A spec that `Decode` returns therefore always has a hash.
 
@@ -120,13 +120,13 @@ A spec is longer than it would be with defaults: an agent without guardrails sti
 
 The schema and the Go types are two definitions of one format. The test that compares their field names catches a field added to one alone; it does not compare constraints, which stay in the schema.
 
-A tool schema is checked against the metaschema and is not compiled, so a reference inside it is not resolved and a regular expression in it is not parsed at this point.
+A tool schema is checked against the metaschema and is not compiled, so a reference inside it is not resolved and a regular expression in it is not parsed at this point. It is compiled when a call of the tool is dispatched, and one that does not compile fails the call (ADR-0008).
 
 Replacing the JSON Schema library means rewriting the part of `internal/spec` that compiles the schema and turns the library's errors into faults. The schema file, the types, the fault type, and every caller of `Decode` stay as they are.
 
 The canonical form, the list of arrays that are sets, and what the hash covers are fixed for `cursus.agent/v1`: changing any of them changes the hash of every stored version. An array added to the format later is declared a set or left ordered by the ADR that adds it. A second hash algorithm enters as a second prefix beside `sha256:`, and a reader of a hash tells them apart by the prefix. Replacing the canonicalization library changes no hash as long as the replacement implements RFC 8785.
 
-The hash is computed from the Go types, written back as JSON. A field that the format lets be absent must therefore be left out when it is absent, and the test that compares the types with the schema checks it.
+The hash is computed from the Go types, written back as JSON. A field that the format lets be absent must therefore be left out when it is absent, and the test that compares the types with the schema checks it. For a list that may be absent, the same test requires the schema to refuse the empty list.
 
 A budget above 9007199254740991 cannot be written. Numbers inside `model.parameters` and tool schemas have no such bound, and two of them that name the same double are one writing.
 
