@@ -34,8 +34,9 @@ func (e *ValidationError) Error() string {
 }
 
 var (
-	agentName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
-	toolName  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+	agentName    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+	toolName     = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+	resourceType = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 
 	numericLabel = regexp.MustCompile(`^([0-9]+|0x[0-9a-f]*)$`)
 )
@@ -91,6 +92,16 @@ func (v Validator) Validate(s *Spec) (*Result, error) {
 				if err := resolveArgument(*p, tool.InputSchema, unitArgument); err != nil {
 					add(err.Error(), "tools", name, "effect", "sensitive", "unit", "pointer")
 				}
+			}
+		}
+		for i, resource := range tool.Effect.Resources {
+			at := []string{"tools", name, "effect", "resources", strconv.Itoa(i)}
+			if !resourceType.MatchString(resource.Type) {
+				add("a resource type has lowercase letters, digits, and underscores, starts with a letter, and has at most 63 characters",
+					append(slices.Clone(at), "type")...)
+			}
+			if err := resolveArgument(resource.Pointer, tool.InputSchema, resourceArgument); err != nil {
+				add(err.Error(), append(slices.Clone(at), "pointer")...)
 			}
 		}
 	}

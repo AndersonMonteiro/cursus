@@ -36,11 +36,18 @@ func parsePointer(p string) ([]string, error) {
 type argument struct {
 	noun  string
 	types []string
+	// When above zero, a string must state a maxLength of at most this.
+	maxLength int
 }
 
+// MaxResourceLength bounds a resource reference: the maxLength a string
+// argument must state, and the digits of an integer one.
+const MaxResourceLength = 256
+
 var (
-	quantityArgument = argument{"a quantity", []string{"integer", "number"}}
-	unitArgument     = argument{"a unit", []string{"string"}}
+	quantityArgument = argument{noun: "a quantity", types: []string{"integer", "number"}}
+	unitArgument     = argument{noun: "a unit", types: []string{"string"}}
+	resourceArgument = argument{noun: "a resource", types: []string{"integer", "string"}, maxLength: MaxResourceLength}
 )
 
 // resolveArgument reports why p does not name an argument of the wanted type
@@ -96,6 +103,11 @@ func resolveArgument(p string, inputSchema json.RawMessage, want argument) error
 				strings.Join(through, ", "), types)
 		}
 		return fmt.Errorf("reaches a property whose type is not %s", types)
+	}
+	if want.maxLength > 0 && !statesOnly(leaf["type"], []string{"integer"}) {
+		if limit, ok := leaf["maxLength"].(float64); !ok || limit < 0 || limit > float64(want.maxLength) {
+			return fmt.Errorf("reaches a string that states no maxLength of at most %d", want.maxLength)
+		}
 	}
 	return nil
 }
