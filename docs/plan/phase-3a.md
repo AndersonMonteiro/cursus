@@ -155,36 +155,36 @@ Every table is keyed by tenant first and is insert-only for the application role
 
 ## Slices
 
-Each slice gets an issue on the milestone that carries the text of the slice, and a change to one is made in both. Every slice that introduces a mechanism carries the `adr-required` label.
+Each slice has an issue on the milestone that carries the text of the slice, and a change to one is made in both. Every slice that introduces a mechanism carries the `adr-required` label.
 
-| # | Slice | Scope | Depends on | Closing |
-|---|---|---|---|---|
-| 1 | Tool contract, type registry, and dispatch | core | none | required |
-| 2 | Bindings | core | 1 | required |
-| 3 | Model provider interface and the scripted fake | core | none | required |
-| 4 | Run record and the start of an evaluation run | core | none | required |
-| 5 | The loop | core | 1, 2, 3, 4 | required |
-| 6 | Run tokens | core | 1, 2 | required |
-| 7 | HTTP adapter | periphery | 1 | required |
-| 8 | Tools of the demo client | periphery | 6 | required |
-| 9 | `agentctl binding` and `agentctl run` | periphery | 2, 4 | required |
-| 10 | Closing: an evaluation run of `refund-agent` | periphery | 5, 6, 7, 8, 9 | required |
-| 11 | Completion webhook | core | 5, 7 | hardening |
-| 12 | Start of accepted runs left without a workflow | core | 5 | hardening |
-| 13 | Fixtures that prove the import rules | periphery | 8 | hardening |
-| 14 | Checks over the examples and over CI | periphery | 10 | hardening |
+| # | Slice | Scope | Depends on | Closing | Issue |
+|---|---|---|---|---|---|
+| 1 | Tool contract, type registry, and dispatch | core | none | required | [#83](https://github.com/AndersonMonteiro/cursus/issues/83) |
+| 2 | Bindings | core | 1 | required | [#84](https://github.com/AndersonMonteiro/cursus/issues/84) |
+| 3 | Model provider interface and the scripted fake | core | none | required | [#85](https://github.com/AndersonMonteiro/cursus/issues/85) |
+| 4 | Run record and the start of an evaluation run | core | none | required | [#86](https://github.com/AndersonMonteiro/cursus/issues/86) |
+| 5 | The loop | core | 1, 2, 3, 4 | required | [#87](https://github.com/AndersonMonteiro/cursus/issues/87) |
+| 6 | Run tokens | core | 1, 2 | required | [#88](https://github.com/AndersonMonteiro/cursus/issues/88) |
+| 7 | HTTP adapter | periphery | 1 | required | [#89](https://github.com/AndersonMonteiro/cursus/issues/89) |
+| 8 | Tools of the demo client | periphery | 6 | required | [#90](https://github.com/AndersonMonteiro/cursus/issues/90) |
+| 9 | `agentctl binding` and `agentctl run` | periphery | 2, 4 | required | [#91](https://github.com/AndersonMonteiro/cursus/issues/91) |
+| 10 | Closing: an evaluation run of `refund-agent` | periphery | 5, 6, 7, 8, 9 | required | [#92](https://github.com/AndersonMonteiro/cursus/issues/92) |
+| 11 | Completion webhook | core | 5, 7 | hardening | [#93](https://github.com/AndersonMonteiro/cursus/issues/93) |
+| 12 | Start of accepted runs left without a workflow | core | 5 | hardening | [#94](https://github.com/AndersonMonteiro/cursus/issues/94) |
+| 13 | Fixtures that prove the import rules | periphery | 8 | hardening | [#95](https://github.com/AndersonMonteiro/cursus/issues/95) |
+| 14 | Checks over the examples and over CI | periphery | 10 | hardening | [#96](https://github.com/AndersonMonteiro/cursus/issues/96) |
 
 ### Delivery groups
 
-| Group | Slices | Scope | ADRs | Depends on |
-|---|---|---|---|---|
-| A: tools | 1, 2 | core | 0008 | none |
-| B: runs | 3, 4, 5 | core | 0009, 0010 | A |
-| C: agent credentials | 6 | core | 0011 | A |
-| D: HTTP adapter and demo tools | 7, 8, 9, 10 | periphery | 0012 | A, B, C |
-| E: completion webhook | 11 | core | 0013 | B, D |
-| F: runs left without a workflow | 12 | core | 0009 extended | B |
-| G: checks | 13, 14 | periphery | none | D |
+| Group | Slices | Issues | Scope | ADRs | Depends on |
+|---|---|---|---|---|---|
+| A: tools | 1, 2 | #83, #84 | core | 0008 | none |
+| B: runs | 3, 4, 5 | #85, #86, #87 | core | 0009, 0010 | A |
+| C: agent credentials | 6 | #88 | core | 0011 | A |
+| D: HTTP adapter and demo tools | 7, 8, 9, 10 | #89, #90, #91, #92 | periphery | 0012 | A, B, C |
+| E: completion webhook | 11 | #93 | core | 0013 | B, D |
+| F: runs left without a workflow | 12 | #94 | core | 0009 extended | B |
+| G: checks | 13, 14 | #95, #96 | periphery | none | D |
 
 A goes first. B and C follow A and proceed in parallel, each in its own worktree. D follows B and C; its slices 7 and 8 need only A and C and can be written while B is in review. Groups A to D hold the slices the closing condition requires. E, F, and G are hardening: they keep their issues, may be delivered after the milestone closes, and do not hold 3b or 3c.
 
