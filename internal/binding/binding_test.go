@@ -104,7 +104,10 @@ func newServerOn(t *testing.T, app *pgxpool.Pool, appender audit.Appender) *serv
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	mux := http.NewServeMux()
-	New(app, appender, time.Now, logger).Routes(mux)
+	// A clock finer than the microseconds Postgres keeps, wherever the tests
+	// run: a revision is answered as it is stored.
+	now := func() time.Time { return time.Now().Truncate(time.Microsecond).Add(123 * time.Nanosecond) }
+	New(app, appender, now, logger).Routes(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		apierror.Write(w, http.StatusNotFound, apierror.CodeNotFound, "no such path")
 	})

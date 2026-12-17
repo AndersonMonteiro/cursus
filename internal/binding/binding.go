@@ -181,7 +181,7 @@ func (s *Store) put(w http.ResponseWriter, req *http.Request) {
 		}
 		stored = revision{
 			Set: set, Tool: tool, Revision: latest.Revision + 1,
-			URL: body.URL, SecretRef: body.SecretRef, CreatedAt: s.now().UTC(), CreatedBy: c.Subject,
+			URL: body.URL, SecretRef: body.SecretRef, CreatedAt: s.storedTime(), CreatedBy: c.Subject,
 		}
 		if err := insertRevision(req.Context(), tx, c.Tenant, agent, stored); err != nil {
 			return err
@@ -223,7 +223,7 @@ func (s *Store) remove(w http.ResponseWriter, req *http.Request) {
 		}
 		stored = revision{
 			Set: set, Tool: tool, Revision: latest.Revision + 1, Removed: true,
-			CreatedAt: s.now().UTC(), CreatedBy: c.Subject,
+			CreatedAt: s.storedTime(), CreatedBy: c.Subject,
 		}
 		if err := insertRevision(req.Context(), tx, c.Tenant, agent, stored); err != nil {
 			return err
@@ -236,6 +236,12 @@ func (s *Store) remove(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, toResponse(agent, stored))
+}
+
+// storedTime is the time of a revision as Postgres keeps it, so the answer
+// to a write equals a later read.
+func (s *Store) storedTime() time.Time {
+	return s.now().UTC().Truncate(time.Microsecond)
 }
 
 func (s *Store) record(ctx context.Context, tx pgx.Tx, c auth.Claims, action, agent string, r revision, digests map[string]string) error {
