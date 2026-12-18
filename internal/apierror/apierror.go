@@ -21,6 +21,9 @@ const (
 	CodeInvalidTransition   = "invalid_transition"
 	CodeVersionRetired      = "version_retired"
 	CodeInvalidBinding      = "invalid_binding"
+	CodeVersionNotRunnable  = "version_not_runnable"
+	CodeUnsupportedShape    = "unsupported_shape"
+	CodeRunNotStarted       = "run_not_started"
 	CodeInternal            = "internal"
 )
 
