@@ -44,6 +44,12 @@ var (
 // A concerns entry with one of these names has to mean one thing.
 var reservedToolNames = []string{legPrivateData, legUntrustedInput, legOutbound, inputRunInput}
 
+// ValidToolName reports whether a name satisfies the naming rule of a tool
+// (ADR-0004), whether or not any spec declares it.
+func ValidToolName(name string) bool {
+	return toolName.MatchString(name) && !slices.Contains(reservedToolNames, name)
+}
+
 // Options written out because idna.Lookup documents that its configuration
 // may change, which would change the set of accepted hosts.
 var hostProfile = idna.New(

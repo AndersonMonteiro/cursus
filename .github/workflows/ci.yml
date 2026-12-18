@@ -80,7 +80,19 @@ jobs:
             --tuples-only --no-align \
             --command "SELECT count(*) FROM information_schema.schemata WHERE schema_name IN ('control', 'audit')")
           test "$found" = "2"
-      # Through make, so the tests receive the two database roles from .env.
+      # Same image and command as compose.yaml, without the volume. It is a
+      # step and not a service container because the dev server needs a
+      # command, which the pinned actionlint refuses on a service.
+      - name: Start Temporal
+        run: |
+          docker run --detach --name temporal --publish 127.0.0.1:7233:7233 \
+            temporalio/temporal:1.10.2 server start-dev --ip 0.0.0.0
+          if ! timeout 60 sh -c 'until docker exec temporal temporal operator cluster health --address localhost:7233; do sleep 2; done'; then
+            docker logs temporal
+            exit 1
+          fi
+      # Through make, so the tests receive the two database roles and the
+      # address of Temporal from .env.
       - name: Test
         run: make test
 
@@ -98,6 +110,11 @@ jobs:
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
+      # Through make, which pins the version of the tool.
+      - name: workflowcheck
+        run: |
+          cp .env.example .env
+          make workflowcheck
 
   sast:
     runs-on: ubuntu-24.04

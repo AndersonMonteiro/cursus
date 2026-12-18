@@ -18,9 +18,13 @@ const (
 	EnvMigrateDatabaseURL = "CURSUS_MIGRATE_DATABASE_URL"
 	EnvTemporalAddress    = "CURSUS_TEMPORAL_ADDRESS"
 	EnvTemporalNamespace  = "CURSUS_TEMPORAL_NAMESPACE"
-	EnvLogLevel           = "CURSUS_LOG_LEVEL"
-	EnvReadinessTimeout   = "CURSUS_READINESS_TIMEOUT"
-	EnvTokenSigningKey    = "CURSUS_TOKEN_SIGNING_KEY" // #nosec G101 -- name of the variable, not a credential
+	EnvTemporalTaskQueue  = "CURSUS_TEMPORAL_TASK_QUEUE"
+	// EnvFakeModelScript is the one variable that may be unset: it names the
+	// script of the fake provider, which a worker registers only when given.
+	EnvFakeModelScript  = "CURSUS_FAKE_MODEL_SCRIPT"
+	EnvLogLevel         = "CURSUS_LOG_LEVEL"
+	EnvReadinessTimeout = "CURSUS_READINESS_TIMEOUT"
+	EnvTokenSigningKey  = "CURSUS_TOKEN_SIGNING_KEY" // #nosec G101 -- name of the variable, not a credential
 )
 
 type Config struct {
@@ -29,11 +33,14 @@ type Config struct {
 	DatabaseURL       string
 	TemporalAddress   string
 	TemporalNamespace string
+	TemporalTaskQueue string
 	LogLevel          slog.Level
 	ReadinessTimeout  time.Duration
 	// TokenSigningKey is set for the API only. The worker verifies no tokens
 	// and is not given the key.
 	TokenSigningKey []byte
+	// FakeModelScript is read for the worker only, and is empty when unset.
+	FakeModelScript string
 }
 
 // LoadAPI reads the configuration of the API process. getenv is os.Getenv
@@ -64,6 +71,7 @@ func load(getenv func(string) string, addrEnv string, verifiesTokens bool) (Conf
 		DatabaseURL:       required(EnvDatabaseURL),
 		TemporalAddress:   required(EnvTemporalAddress),
 		TemporalNamespace: required(EnvTemporalNamespace),
+		TemporalTaskQueue: required(EnvTemporalTaskQueue),
 	}
 
 	if raw := required(EnvLogLevel); raw != "" {
@@ -87,6 +95,8 @@ func load(getenv func(string) string, addrEnv string, verifiesTokens bool) (Conf
 	// and importing it would link the token library into the worker.
 	if verifiesTokens {
 		cfg.TokenSigningKey = []byte(required(EnvTokenSigningKey))
+	} else {
+		cfg.FakeModelScript = getenv(EnvFakeModelScript)
 	}
 
 	if len(errs) > 0 {
