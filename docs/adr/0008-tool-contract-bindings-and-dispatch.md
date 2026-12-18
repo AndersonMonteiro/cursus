@@ -24,7 +24,7 @@ The contract is written with two types in view, `http` and `mcp`, so that the se
 
 ### Dispatch
 
-`Dispatcher.Dispatch` takes the spec of the version that runs, the set of the run, the name of the tool, and the arguments. The checks run in this order, and the first that fails ends the call without the adapter being called:
+`Dispatcher.Dispatch` takes the spec of the version that runs, the set of the run, the name of the tool, the arguments, and the end-user claims of the run, which the source of credentials alone reads. The checks run in this order, and the first that fails ends the call without the adapter being called:
 
 1. The tool is in the spec: refused, `unknown_tool`.
 2. The arguments satisfy the input schema: refused, `invalid_arguments`. They are refused as well when they are not one JSON value, hold invalid UTF-8, or repeat a key, since the schema would be checked against the last of two equal keys and the tool may read the first.
@@ -32,7 +32,7 @@ The contract is written with two types in view, `http` and `mcp`, so that the se
 4. The host of the binding is in `allowlists.domains` of the version, as an exact match: refused, `outside_allowlist`. The binding was checked when it was written, against the versions that existed then; this check is against the version that runs.
 5. The type of the tool has an adapter: failed, `no_adapter`.
 
-Dispatch then asks the source of credentials for the credential of the call, calls the adapter, and checks the result against the output schema. An error of the adapter fails the call with `adapter_error`, and a result outside the schema with `invalid_result`, in which case the result is dropped. The text of an adapter's error may hold an address or a credential, so the result of the call carries a fixed text in its place and the model never reads it.
+Dispatch then asks the source of credentials for the credential of the call, calls the adapter, and checks the result against the output schema. The source may end the call there with a reason of ADR-0011: `no_secret` or `key_too_short`, both failed, with a fixed text in the result. An error of the adapter fails the call with `adapter_error`, and a result outside the schema with `invalid_result`, in which case the result is dropped. The text of an adapter's error may hold an address or a credential, so the result of the call carries a fixed text in its place and the model never reads it.
 
 A tool schema passes the metaschema when a version is created and is compiled here (ADR-0003). One that does not compile fails the call with `invalid_tool_schema`: the input schema at step 2, the output schema before the adapter is called, so a tool whose answer could never be accepted is not asked to act. The compiler loads nothing, so a schema that refers to a file or to an address fails to compile and nothing is read; the default loader of the library would open a file. A schema that names a dialect other than 2020-12 does not compile either, at any depth: ADR-0004 refuses it when a version is created, and dispatch holds the same rule for a version stored before it. The JSON Schema library stays in `internal/spec`, which exports the two checks.
 

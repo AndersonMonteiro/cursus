@@ -1,9 +1,12 @@
 package tool
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"regexp"
 	"strings"
 	"testing"
@@ -372,6 +375,45 @@ func TestDispatchReturnsAnErrorWhenASourceCannotBeRead(t *testing.T) {
 			t.Errorf("the adapter was called")
 		}
 	})
+}
+
+func TestDispatchFailsACallWhoseCredentialIsNotIssued(t *testing.T) {
+	for _, reason := range []Reason{ReasonNoSecret, ReasonKeyTooShort} {
+		t.Run(string(reason), func(t *testing.T) {
+			f := newFixture(t, nil)
+			f.credentials.err = fmt.Errorf("the secret ORDERS_TEST of the binding: %w", &CredentialError{Reason: reason})
+			res := f.dispatch(t)
+
+			if res.Outcome != OutcomeFailed || res.Reason != reason {
+				t.Errorf("outcome = %s, reason = %s; want failed, %s", res.Outcome, res.Reason, reason)
+			}
+			if res.Detail == "" || strings.Contains(res.Detail, "ORDERS_TEST") {
+				t.Errorf("detail = %q, want a text that does not name the secret reference", res.Detail)
+			}
+			if len(f.adapter.calls) != 0 || res.Output != nil {
+				t.Errorf("calls = %d, output = %s; want none", len(f.adapter.calls), res.Output)
+			}
+			if !sameReferences(res.Resources, orderReference) || res.Host != "orders.example.com" {
+				t.Errorf("a failed call keeps its access record: %v, %q", res.Resources, res.Host)
+			}
+		})
+	}
+}
+
+func TestACredentialIsNotPrintedOrLogged(t *testing.T) {
+	call := Call{Name: "lookup_order", Credential: Credential{Token: "synthetic-credential"}}
+	var logged bytes.Buffer
+	slog.New(slog.NewJSONHandler(&logged, nil)).Info("call", "credential", call.Credential, "call", fmt.Sprintf("%+v", call))
+	for name, text := range map[string]string{
+		"%v of the credential": fmt.Sprintf("%v", call.Credential),
+		"%+v of the call":      fmt.Sprintf("%+v", call),
+		"%#v of the call":      fmt.Sprintf("%#v", call),
+		"a log line":           logged.String(),
+	} {
+		if strings.Contains(text, "synthetic-credential") {
+			t.Errorf("%s holds the token: %s", name, text)
+		}
+	}
 }
 
 func TestACallRefusedForItsArgumentsReturnsNoReference(t *testing.T) {
