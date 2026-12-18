@@ -15,6 +15,7 @@ import (
 	"github.com/AndersonMonteiro/cursus/internal/apierror"
 	"github.com/AndersonMonteiro/cursus/internal/audit"
 	"github.com/AndersonMonteiro/cursus/internal/auth"
+	"github.com/AndersonMonteiro/cursus/internal/binding"
 	"github.com/AndersonMonteiro/cursus/internal/config"
 	"github.com/AndersonMonteiro/cursus/internal/health"
 	"github.com/AndersonMonteiro/cursus/internal/postgres"
@@ -84,11 +85,13 @@ func run() error {
 		return fmt.Errorf("%s: %w", config.EnvTokenSigningKey, err)
 	}
 
-	reg := registry.New(pool, audit.NewStore(time.Now), spec.NewValidator(), time.Now, logger)
+	auditStore := audit.NewStore(time.Now)
+	reg := registry.New(pool, auditStore, spec.NewValidator(), time.Now, logger)
+	bindings := binding.New(pool, auditStore, time.Now, logger)
 	handler := routes(logger, verifier, health.Readiness(logger, cfg.ReadinessTimeout,
 		postgres.NewChecker(pool),
 		temporal.NewChecker(temporalClient),
-	), reg)
+	), reg, bindings)
 
 	server := newServer(cfg.Addr, handler, timeouts{
 		readHeader: readHeaderTimeout,
@@ -118,9 +121,10 @@ func run() error {
 // routes mounts the health endpoints in the open and everything else behind
 // authentication. API endpoints are registered on the inner mux, so a new
 // route is authenticated unless it is deliberately added to the outer one.
-func routes(logger *slog.Logger, verifier auth.Verifier, readiness http.Handler, reg *registry.Registry) http.Handler {
+func routes(logger *slog.Logger, verifier auth.Verifier, readiness http.Handler, reg *registry.Registry, bindings *binding.Store) http.Handler {
 	authenticated := http.NewServeMux()
 	reg.Routes(authenticated)
+	bindings.Routes(authenticated)
 	// The catch-all also takes the place of the mux's 405: a known path with
 	// another method answers this 404.
 	authenticated.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {

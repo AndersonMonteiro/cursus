@@ -148,6 +148,19 @@
                   }
                 }
               }
+            },
+            "resources": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "pointer"],
+                "properties": {
+                  "type": { "type": "string" },
+                  "pointer": { "type": "string" }
+                }
+              }
             }
           }
         },

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/AndersonMonteiro/cursus/internal/auth"
+	"github.com/AndersonMonteiro/cursus/internal/binding"
 	"github.com/AndersonMonteiro/cursus/internal/health"
 	"github.com/AndersonMonteiro/cursus/internal/registry"
 	"github.com/AndersonMonteiro/cursus/internal/spec"
@@ -38,7 +39,8 @@ func testRoutes() http.Handler {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	// No database: only routes that read none are exercised here.
 	reg := registry.New(nil, nil, spec.NewValidator(), time.Now, logger)
-	return routes(logger, staticVerifier{accepted: "good", author: "author"}, health.Readiness(logger, time.Second), reg)
+	return routes(logger, staticVerifier{accepted: "good", author: "author"}, health.Readiness(logger, time.Second), reg,
+		binding.New(nil, nil, time.Now, logger))
 }
 
 func get(handler http.Handler, method, path, token string) *httptest.ResponseRecorder {

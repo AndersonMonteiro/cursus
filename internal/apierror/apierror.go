@@ -20,6 +20,7 @@ const (
 	CodeConflict            = "conflict"
 	CodeInvalidTransition   = "invalid_transition"
 	CodeVersionRetired      = "version_retired"
+	CodeInvalidBinding      = "invalid_binding"
 	CodeInternal            = "internal"
 )
 

@@ -7,8 +7,9 @@ import "encoding/json"
 
 const Format = "cursus.agent/v1"
 
-// A field is a pointer only where the format lets it be absent. The test that
-// compares these types with the schema relies on that.
+// A field is a pointer, or a list written with omitempty, only where the
+// format lets it be absent. The test that compares these types with the
+// schema relies on that.
 type Spec struct {
 	Format          string          `json:"format"`
 	Name            string          `json:"name"`
@@ -65,6 +66,14 @@ type Tool struct {
 type Effect struct {
 	Kind      string     `json:"kind"`
 	Sensitive *Sensitive `json:"sensitive,omitempty"`
+	Resources []Resource `json:"resources,omitempty"`
+}
+
+// Resource names where a call carries the identifier of something the tool
+// touches: Pointer is a JSON Pointer into the arguments (ADR-0008).
+type Resource struct {
+	Type    string `json:"type"`
+	Pointer string `json:"pointer"`
 }
 
 type Sensitive struct {

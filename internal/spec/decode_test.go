@@ -708,12 +708,20 @@ func compareWithSchema(t *testing.T, root, node object, typ reflect.Type, path s
 				t.Errorf("%s: in the types and not in the schema", fieldPath)
 				continue
 			}
-			optional := field.Type.Kind() == reflect.Pointer
+			omitted := slices.Contains(strings.Split(options, ","), "omitempty")
+			optional := field.Type.Kind() == reflect.Pointer || (field.Type.Kind() == reflect.Slice && omitted)
 			if optional == slices.Contains(required, name) {
-				t.Errorf("%s: required in the schema = %t, pointer in the types = %t", fieldPath, !optional, optional)
+				t.Errorf("%s: required in the schema = %t, optional in the types = %t", fieldPath, !optional, optional)
 			}
-			if optional && !slices.Contains(strings.Split(options, ","), "omitempty") {
+			if optional && !omitted {
 				t.Errorf("%s: may be absent and is written when absent, which would change the hash", fieldPath)
+			}
+			// omitempty leaves an empty list out, so the schema has to refuse
+			// one or an empty list and an absent one would share a hash.
+			if optional && field.Type.Kind() == reflect.Slice {
+				if min, _ := property["minItems"].(float64); min < 1 {
+					t.Errorf("%s: a list that may be absent must state minItems of at least 1", fieldPath)
+				}
 			}
 			compareWithSchema(t, root, property, field.Type, fieldPath)
 		}
