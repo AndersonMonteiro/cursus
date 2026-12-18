@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 
 	"github.com/AndersonMonteiro/cursus/internal/spec"
@@ -38,6 +39,24 @@ type Binding struct {
 
 type Credential struct {
 	Token string
+}
+
+const redacted = "[redacted]"
+
+func (Credential) String() string { return redacted }
+
+func (Credential) GoString() string { return redacted }
+
+func (Credential) LogValue() slog.Value { return slog.StringValue(redacted) }
+
+// CredentialError is returned by a source of credentials to end the call as
+// failed with Reason. Its text reaches no result.
+type CredentialError struct {
+	Reason Reason
+}
+
+func (e *CredentialError) Error() string {
+	return "tool: no credential was issued: " + string(e.Reason)
 }
 
 type Bindings interface {
