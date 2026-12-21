@@ -42,7 +42,7 @@ Each issue is a row of `control.credentials` and the audit entry `credential.iss
 | `agent`, `version`, `run`, `step`, `tool`, `binding_set` | What the credential was issued for. The version is a foreign key to `control.versions` |
 | `issued_at`, `expires_at` | The `iat` and `exp` of the token |
 
-The table is insert-only for the application role, like the rest of the schema (ADR-0006). The audit entry has the actor `worker` and the refs `credential`, `agent`, `version`, `run`, `step`, `tool`, and `set`, without a digest. The token, the key, the secret reference, and the end-user claims are in neither. A dispatch that is retried issues again, so the rows count issues, and one step may have more than one.
+The table is insert-only for the application role, like the rest of the schema (ADR-0006). The audit entry has the actor `control-plane`, as every entry the worker records, and the refs `credential`, `agent`, `version`, `run`, `step`, `tool`, and `set`, without a digest. The token, the key, the secret reference, and the end-user claims are in neither. A dispatch that is retried issues again, so the rows count issues, and one step may have more than one.
 
 The token reaches the adapter and nothing else. The result of a dispatch has no field for it, dispatch replaces the text of an adapter's error (ADR-0008), and `tool.Credential` prints and logs as a fixed text.
 
@@ -50,7 +50,7 @@ The token reaches the adapter and nothing else. The result of a dispatch has no 
 
 A credential is active from its issue until its `expires_at`, unless it is revoked. A version has an active credential when `control.credentials` holds such a row for it.
 
-Revocation is built in phase 7, as follows. A revocation is a row that is inserted, with an audit entry of its own, and it names a version. The issuer reads it before it signs, so a revoked version receives no further credential and its calls end before the adapter with a reason of their own. A token already issued is verified by the tool without Cursus and cannot be withdrawn: it ends at its expiry, at most one lifetime after the revocation. The condition of retirement in ADR-0007 is therefore read from the table: the version is revoked and none of its rows has an `expires_at` in the future. A client that cannot wait one lifetime changes the key at the tool, which refuses every token signed with the old one. The table and the endpoint of a revocation are named by the plan of phase 7.
+Revocation is built in phase 7, as follows. A revocation is a row that is inserted, with an audit entry of its own, and it names a version. The issuer reads it in the transaction that records the issue, so a revoked version receives no further credential and its calls end before the adapter with a reason of their own. A token already issued is verified by the tool without Cursus and cannot be withdrawn: it ends at its expiry, at most one lifetime after the revocation. The condition of retirement in ADR-0007 is therefore read from the table: the version is revoked and none of its rows has an `expires_at` in the future. A client that cannot wait one lifetime changes the key at the tool, which refuses every token signed with the old one. The table and the endpoint of a revocation are named by the plan of phase 7.
 
 ## Alternatives
 
@@ -71,6 +71,8 @@ A tool can tie each call to a version, a run, a step, and an end user, and can r
 Every call that reaches an adapter adds one audited write, and appends are serialized on the head of the chain (ADR-0005). An issue is recorded even when the call then fails, so the table says what was issued and the step record says what was called.
 
 The worker holds the key of every binding in its environment, and a tool holds the key of its own. Whoever holds a key can mint a token that its tool accepts, for any run and any end user, so a reference shared by two tools lets each mint for the other. A changed key reaches the worker when it restarts. Rotation of a key while runs are in flight is not designed here.
+
+A reference is not scoped by binding set, by agent, or by tenant: the resolver gives the same key to every binding that names it, and a binding is checked only for the form of its `secret_ref`. Whoever may write a test binding can name the reference of a production key, for a tool of the same name at a host the allowlist of a draft lists. An evaluation run then delivers to that host a token signed with the production key, which the production tool accepts until it expires. The same holds between the tenants of one deployment. Nothing built here prevents it, and the control is not decided: references resolved per set and per tenant, or a claim of the set that a tool verifies, are the two candidates.
 
 The times of a credential come from the clock of the worker, and a tool compares `exp` with its own. A difference close to the lifetime refuses valid calls, which is the first reason to change the constant.
 

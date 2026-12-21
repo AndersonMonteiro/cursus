@@ -29,7 +29,7 @@ const (
 	ActionIssued    = "credential.issued"
 
 	issuerClaim = "cursus"
-	actor       = "worker"
+	actor       = "control-plane"
 )
 
 // Resolver gives the key a secret reference names. found is false when the
@@ -39,14 +39,10 @@ type Resolver interface {
 	Resolve(ctx context.Context, ref string) (key []byte, found bool, err error)
 }
 
-// EnvResolver reads the key of a reference from the environment of the
-// process, as a raw string.
 type EnvResolver struct {
 	getenv func(string) string
 }
 
-// NewEnvResolver returns a resolver over getenv, which is os.Getenv outside
-// tests.
 func NewEnvResolver(getenv func(string) string) EnvResolver {
 	return EnvResolver{getenv: getenv}
 }
@@ -70,7 +66,6 @@ type claims struct {
 	EndUser json.RawMessage `json:"end_user,omitempty"`
 }
 
-// Issuer is the source of credentials of dispatch.
 type Issuer struct {
 	pool    *pgxpool.Pool
 	audit   audit.Appender
@@ -79,15 +74,10 @@ type Issuer struct {
 	logger  *slog.Logger
 }
 
-// NewIssuer returns an issuer that records each issue through pool. now is
-// time.Now outside tests.
 func NewIssuer(pool *pgxpool.Pool, appender audit.Appender, secrets Resolver, now func() time.Time, logger *slog.Logger) *Issuer {
 	return &Issuer{pool: pool, audit: appender, secrets: secrets, now: now, logger: logger}
 }
 
-// Credential mints the run token of one call and records the issue with its
-// audit entry in one transaction. A reference that resolves to nothing and a
-// key that is too short end the call with a *tool.CredentialError.
 func (i *Issuer) Credential(ctx context.Context, r tool.Request, b tool.Binding) (tool.Credential, error) {
 	key, found, err := i.secrets.Resolve(ctx, b.SecretRef)
 	switch {

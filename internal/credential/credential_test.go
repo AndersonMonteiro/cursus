@@ -392,7 +392,7 @@ func TestTheAdapterReceivesATokenSignedWithTheKeyOfTheBinding(t *testing.T) {
 	}
 	wantRefs := map[string]string{"credential": jti, "agent": f.agent, "version": f.request.Version,
 		"run": f.request.Run, "step": "3", "tool": "lookup_order", "set": "test"}
-	if e := entries[0]; e.Action != "credential.issued" || e.Actor != "worker" ||
+	if e := entries[0]; e.Action != "credential.issued" || e.Actor != "control-plane" ||
 		fmt.Sprint(e.Refs) != fmt.Sprint(wantRefs) || len(e.Digests) != 0 {
 		t.Errorf("entry = %+v\nwant refs %v and no digest", e, wantRefs)
 	}
