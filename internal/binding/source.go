@@ -8,9 +8,8 @@ import (
 	"github.com/AndersonMonteiro/cursus/internal/tool"
 )
 
-// Source gives dispatch the current binding of a tool. It reads the latest
-// revision at each call, so a binding changed during a run serves the next
-// call of that run.
+// Source reads the latest revision at each call, so a binding changed during
+// a run serves the next call of that run.
 type Source struct {
 	pool *pgxpool.Pool
 }

@@ -36,9 +36,17 @@ func TestDecideMapsTheStateOfARunToItsNextAction(t *testing.T) {
 			State{Budgets: budgets, Steps: 3, ModelCalls: 2, Answer: answer(ModelOutcome{StopReason: model.StopEndTurn})},
 			Action{Kind: ActionFinish, ModelCall: 2, Step: 4},
 		},
-		"an answer is taken even when the budgets are spent": {
-			State{Budgets: budgets, Steps: 4, CostMicros: 99 * model.MicrosPerMinorUnit, ModelCalls: 2, Answer: answer(ModelOutcome{StopReason: model.StopEndTurn})},
-			Action{Kind: ActionFinish, ModelCall: 2, Step: 5},
+		"an answer is taken even when the cost budget is spent": {
+			State{Budgets: budgets, Steps: 3, CostMicros: 99 * model.MicrosPerMinorUnit, ModelCalls: 2, Answer: answer(ModelOutcome{StopReason: model.StopEndTurn})},
+			Action{Kind: ActionFinish, ModelCall: 2, Step: 4},
+		},
+		"more tool calls than steps left, the action is cut to the steps left": {
+			State{Budgets: budgets, Steps: 2, ModelCalls: 2, Answer: answer(ModelOutcome{StopReason: model.StopToolUse, ToolCalls: 50})},
+			Action{Kind: ActionDispatch, Calls: []CallRef{{2, 0, 3}, {2, 1, 4}}},
+		},
+		"tool calls with no step left, the run stops": {
+			State{Budgets: budgets, Steps: 4, ModelCalls: 2, Answer: answer(ModelOutcome{StopReason: model.StopToolUse, ToolCalls: 2})},
+			Action{Kind: ActionStop, Reason: ReasonMaxSteps},
 		},
 		"the steps of the budget taken, the run stops": {
 			State{Budgets: budgets, Steps: 4, ModelCalls: 2},

@@ -153,7 +153,6 @@ func loadContent(ctx context.Context, q querier, tenant, run, kind string, ordin
 	return content, true, nil
 }
 
-// loadContents returns every piece of one kind, by ordinal.
 func loadContents(ctx context.Context, q querier, tenant, run, kind string) (map[int64][]byte, error) {
 	rows, err := q.Query(ctx, `SELECT ordinal, content FROM control.run_content
 		WHERE tenant = $1 AND run = $2 AND kind = $3`, tenant, run, kind)
@@ -173,9 +172,8 @@ func loadContents(ctx context.Context, q querier, tenant, run, kind string) (map
 	return out, nil
 }
 
-// insertTransition reports whether the row was written. It was not when the
-// run already has a transition at seq, which is how a record that is written
-// twice stays one.
+// insertTransition reports false when the run already has a transition at
+// seq, which is how a record that is written twice stays one.
 func insertTransition(ctx context.Context, q querier, tenant, run string, seq int32, from *string, to string, reason *string, actor string, at time.Time) (bool, error) {
 	tag, err := q.Exec(ctx, `INSERT INTO control.run_transitions (tenant, run, seq, from_state, to_state, reason, actor, occurred_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING`, tenant, run, seq, from, to, reason, actor, at)
@@ -185,9 +183,8 @@ func insertTransition(ctx context.Context, q querier, tenant, run string, seq in
 	return tag.RowsAffected() == 1, nil
 }
 
-// transition moves a run that is in from to another state and appends the
-// audit entry, when there is one, in the transaction of the row. It reports
-// false, and writes nothing, when the run is no longer in from.
+// transition reports false, and writes nothing, when the run is no longer in
+// from. The audit entry is appended in the transaction of the row.
 func (s *Store) transition(ctx context.Context, tx pgx.Tx, tenant string, r runRow, from, to string, reason *string, entry *audit.Entry) (bool, error) {
 	if r.State != from {
 		return false, nil

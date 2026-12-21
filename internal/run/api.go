@@ -160,9 +160,8 @@ func (s *Store) insertRun(ctx context.Context, tx pgx.Tx, c auth.Claims, r runRo
 	return nil
 }
 
-// insertRunRow writes the run and its two pieces of content. The digests of
-// the row are the ones of the audit entry, and each needs the salt of its
-// content, so they are computed before the row that the content refers to.
+// The digests of the row need the salt of each piece of content, so they are
+// computed before the row that the content refers to.
 func insertRunRow(ctx context.Context, q querier, tenant string, r runRow, input, endUser []byte) (string, string, error) {
 	inputSalt, err := newSalt()
 	if err != nil {
@@ -190,9 +189,8 @@ func insertRunRow(ctx context.Context, q querier, tenant string, r runRow, input
 	return inputDigest, endUserDigest, nil
 }
 
-// recordNotStarted moves the run from accepted to failed. It reports false
-// when the run is no longer accepted: a start that answered with an error
-// may have reached the engine, and the workflow then owns the run.
+// recordNotStarted reports false when the run is no longer accepted: a start
+// that answered with an error may have reached the engine, which then owns it.
 func (s *Store) recordNotStarted(ctx context.Context, tenant string, r runRow) (bool, error) {
 	reason := ReasonNotStarted
 	failed := false

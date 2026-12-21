@@ -39,7 +39,6 @@ const (
 	ActionFail      ActionKind = "fail"
 )
 
-// CallRef names one tool call of a model call, with the step it takes.
 type CallRef struct {
 	ModelCall int
 	Index     int
@@ -56,16 +55,18 @@ type Action struct {
 	Reason    string
 }
 
-// Decide maps the state of a run to its next action. The budgets are checked
-// before each model call and nowhere else, so a run passes max_cost by at
-// most one call and max_steps by at most the calls of one action.
+// An action is cut to the steps the budget has left, so a run never passes
+// max_steps. It passes max_cost by at most the one call that crossed it.
 func Decide(s State) Action {
 	if a := s.Answer; a != nil {
+		left := s.Budgets.MaxSteps - s.Steps
 		switch {
 		case a.Failure != "":
 			return Action{Kind: ActionFail, Reason: a.Failure}
+		case a.StopReason == model.StopToolUse && a.ToolCalls > 0 && left <= 0:
+			return Action{Kind: ActionStop, Reason: ReasonMaxSteps}
 		case a.StopReason == model.StopToolUse && a.ToolCalls > 0:
-			calls := make([]CallRef, a.ToolCalls)
+			calls := make([]CallRef, min(int64(a.ToolCalls), left))
 			for i := range calls {
 				calls[i] = CallRef{ModelCall: s.ModelCalls, Index: i, Step: s.Steps + int64(i) + 1}
 			}
@@ -89,7 +90,6 @@ func Decide(s State) Action {
 	return Action{Kind: ActionCallModel, ModelCall: s.ModelCalls + 1}
 }
 
-// AfterModelCall is the state once a model call has answered.
 func (s State) AfterModelCall(o ModelOutcome) State {
 	s.ModelCalls++
 	s.CostMicros += o.CostMicros
@@ -97,7 +97,6 @@ func (s State) AfterModelCall(o ModelOutcome) State {
 	return s
 }
 
-// AfterDispatch is the state once every call of an action took its step.
 func (s State) AfterDispatch(calls int) State {
 	s.Steps += int64(calls)
 	s.Answer = nil

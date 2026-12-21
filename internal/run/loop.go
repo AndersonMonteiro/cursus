@@ -1,6 +1,7 @@
 package run
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,9 +30,8 @@ var ErrNoRun = errors.New("run: the run is not stored")
 // attempt may not meet. It carries nothing of what the provider said.
 var ErrModelRetryable = errors.New("run: the provider failed and the call may be repeated")
 
-// Loop holds what each action of the decision function does. Every method
-// is safe to repeat: one that already left its record returns what the
-// record says and acts no second time.
+// Every method of Loop is safe to repeat: one that already left its record
+// returns what the record says and acts no second time.
 type Loop struct {
 	store      *Store
 	providers  *model.Registry
@@ -67,7 +67,6 @@ func (l *Loop) load(ctx context.Context, q querier, tenant, id string) (runRow, 
 	return r, s, nil
 }
 
-// Begin moves the run from accepted to running.
 func (l *Loop) Begin(ctx context.Context, tenant, id string) (Begun, error) {
 	var out Begun
 	err := l.store.inTx(ctx, func(tx pgx.Tx) error {
@@ -76,7 +75,9 @@ func (l *Loop) Begin(ctx context.Context, tenant, id string) (Begun, error) {
 			return err
 		}
 		out.Budgets = Budgets{MaxSteps: s.Budgets.MaxSteps, MaxCost: s.Budgets.MaxCost.Amount}
-		if _, err := l.store.transition(ctx, tx, tenant, r, StateAccepted, StateRunning, nil, nil); err != nil {
+		entry := &audit.Entry{Tenant: tenant, Actor: controlPlane, Action: actionRunning,
+			Refs: map[string]string{"agent": r.Agent, "version": r.Hash, "run": r.ID}}
+		if _, err := l.store.transition(ctx, tx, tenant, r, StateAccepted, StateRunning, nil, entry); err != nil {
 			return err
 		}
 		r, _, err = loadRun(ctx, tx, tenant, id)
@@ -86,8 +87,6 @@ func (l *Loop) Begin(ctx context.Context, tenant, id string) (Begun, error) {
 	return out, err
 }
 
-// CallModel makes model call seq of the run through the guardrail pipeline
-// and records it with the content of the response.
 func (l *Loop) CallModel(ctx context.Context, tenant, id string, seq int) (ModelOutcome, error) {
 	pool := l.store.pool
 	r, s, err := l.load(ctx, pool, tenant, id)
@@ -172,11 +171,23 @@ func usableResponse(r model.Response, currency string) ([]byte, bool) {
 	if blocks == nil {
 		blocks = []model.Block{}
 	}
-	stored, err := json.Marshal(blocks)
+	stored, err := marshalStored(blocks)
 	if err != nil {
 		return nil, false
 	}
 	return stored, true
+}
+
+// marshalStored leaves <, >, and & as written: json.Marshal would escape them
+// in an opaque block and in the arguments of a tool call, which go back as sent.
+func marshalStored(v any) ([]byte, error) {
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(out.Bytes(), []byte("\n")), nil
 }
 
 func loadModelOutcome(ctx context.Context, q querier, tenant, id string, seq int) (ModelOutcome, bool, error) {
@@ -214,9 +225,8 @@ func loadBlocks(ctx context.Context, q querier, tenant, id string, seq int) ([]m
 	return blocks, nil
 }
 
-// conversation builds the request of model call seq from the stored content:
-// the input, then each earlier response followed by the results of its tool
-// calls. The claims of the end user are not part of it.
+// conversation builds the request of model call seq from the stored content.
+// The claims of the end user are not part of it.
 func conversation(ctx context.Context, q querier, tenant, id string, s *spec.Spec, seq int) (model.Request, error) {
 	input, found, err := loadContent(ctx, q, tenant, id, contentInput, 0)
 	if err != nil {
@@ -280,14 +290,11 @@ func inputText(input []byte) string {
 	return string(input)
 }
 
-// StepOutcome is what the loop keeps of one tool call.
 type StepOutcome struct {
 	Outcome tool.Outcome
 	Reason  tool.Reason
 }
 
-// CallTool carries out one tool call of a model call, or refuses it, and
-// records the step with its access record.
 func (l *Loop) CallTool(ctx context.Context, tenant, id string, ref CallRef) (StepOutcome, error) {
 	pool := l.store.pool
 	r, s, err := l.load(ctx, pool, tenant, id)
@@ -343,10 +350,8 @@ func (l *Loop) evaluate(ctx context.Context, tenant string, r runRow, s *spec.Sp
 	return l.dispatcher.Dispatch(ctx, request)
 }
 
-// refused builds the result of a call the policy refused, with the access
-// record a dispatched call would carry. The arguments are checked first: a
-// reference is read only from arguments that satisfy the input schema
-// (ADR-0008), so a call with other arguments is refused for them.
+// The arguments are checked first: a reference is read only from arguments
+// that satisfy the input schema (ADR-0008).
 func (l *Loop) refused(ctx context.Context, r tool.Request, t spec.Tool, reason tool.Reason, detail string) (tool.Result, error) {
 	result := tool.Result{
 		Outcome: tool.OutcomeRefused, Reason: reason, Detail: detail,
@@ -412,8 +417,7 @@ func optional(value string) *string {
 	return &value
 }
 
-// recordToolCall writes the step, its resource references, its content, and
-// its audit entry. When the step is already recorded it writes nothing.
+// recordToolCall writes nothing when the step is already recorded.
 func (s *Store) recordToolCall(ctx context.Context, tx pgx.Tx, tenant string, r runRow, step int64, call model.ToolCall, declared bool, result tool.Result, started, ended time.Time) error {
 	// A name the spec does not declare was written by the model.
 	var name *string
@@ -443,7 +447,7 @@ func (s *Store) recordToolCall(ctx context.Context, tx pgx.Tx, tenant string, r 
 	if result.Outcome == tool.OutcomeExecuted {
 		answer.Content, answer.IsError = string(result.Output), false
 	}
-	stored, err := json.Marshal(answer)
+	stored, err := marshalStored(answer)
 	if err != nil {
 		return fmt.Errorf("write the result of the step: %w", err)
 	}
@@ -480,8 +484,6 @@ func (s *Store) recordToolCall(ctx context.Context, tx pgx.Tx, tenant string, r 
 	return nil
 }
 
-// Finish records the answer of the model as the last step of the run and
-// its result, and moves the run to completed.
 func (l *Loop) Finish(ctx context.Context, tenant, id string, modelCall int, step int64) error {
 	return l.store.inTx(ctx, func(tx pgx.Tx) error {
 		r, found, err := loadRun(ctx, tx, tenant, id)
@@ -526,7 +528,6 @@ func (l *Loop) Finish(ctx context.Context, tenant, id string, modelCall int, ste
 	})
 }
 
-// End moves a running run to stopped or failed with its reason.
 func (l *Loop) End(ctx context.Context, tenant, id, state, reason string) error {
 	if state != StateStopped && state != StateFailed {
 		return fmt.Errorf("run: a loop ends a run as stopped or failed, not as %q", state)

@@ -107,10 +107,6 @@ func run() error {
 	return nil
 }
 
-// newLoop wires what a run executes with. No adapter of a tool type and no
-// provider other than the fake exist yet, so a call of a tool ends before
-// any credential is asked for, and a run whose provider is not registered
-// fails with its reason recorded.
 func newLoop(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) (*runs.Loop, error) {
 	providers := model.NewRegistry()
 	if cfg.FakeModelScript != "" {

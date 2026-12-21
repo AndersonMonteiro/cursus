@@ -14,8 +14,6 @@ type Next func(ctx context.Context, r model.Request) (model.Response, error)
 
 type Pipeline struct{}
 
-// Call runs the checks on the request, calls next, and runs the checks on
-// the response.
 func (Pipeline) Call(ctx context.Context, r model.Request, next Next) (model.Response, error) {
 	return next(ctx, r)
 }

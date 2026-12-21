@@ -99,8 +99,6 @@ type Response struct {
 	RequestID  string     `json:"request_id"`
 }
 
-// ToolCalls returns the calls of the response in the order the model wrote
-// them.
 func (r Response) ToolCalls() []ToolCall {
 	var calls []ToolCall
 	for _, b := range r.Blocks {

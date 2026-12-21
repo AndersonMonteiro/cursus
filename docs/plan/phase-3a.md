@@ -14,7 +14,7 @@ A run is a row the control plane keeps and a Temporal workflow that executes it.
 
 The decision function is pure Go and maps the state of a run to the next action: call the model, dispatch tool calls, finish with a result, stop, or fail. An action carries one or more tool calls, dispatched one at a time and in order. Model calls, policy evaluations, tool dispatches, and the writing of records are activities, each a thin shell over an ordinary package.
 
-A step is one tool call or the final answer. An action with three tool calls takes three steps, and a call that is refused takes one. This is the count the design record of `refund-agent` argues its twelve steps with. `budgets.max_steps` bounds the steps, and `budgets.max_cost` bounds the sum of what the provider reports for each model call. Both are checked before each model call, so a run can pass the cost limit by at most one call.
+A step is one tool call or the final answer. An action with three tool calls takes three steps, and a call that is refused takes one. This is the count the design record of `refund-agent` argues its twelve steps with. `budgets.max_steps` bounds the steps, and `budgets.max_cost` bounds the sum of what the provider reports for each model call. Both are checked before each model call, so a run can pass the cost limit by at most one call. An action with more tool calls than the steps left is cut to the steps left, so the step limit is never passed.
 
 | State | Meaning |
 |---|---|
@@ -144,7 +144,7 @@ Read on 2026-12-16 at docs.temporal.io, pkg.go.dev, and in the source of the SDK
 | Request bodies | Start of a run: `input`, `end_user`. Binding: `url`, `secret_ref` |
 | Commands | `agentctl binding set`, `agentctl binding list`, `agentctl binding remove`, `agentctl run start`, `agentctl run get` |
 | Environment | `CURSUS_TEMPORAL_TASK_QUEUE`, `CURSUS_FAKE_MODEL_SCRIPT`, `CURSUS_TOOL_HOSTS`, `CURSUS_SECRET_<REF>`; for the demo tools, `DEMO_CLIENT_ADDR` and `DEMO_CLIENT_TOOL_KEY` |
-| Audit actions | `binding.set`, `binding.removed`, `run.started`, `run.tool_called`, `run.tool_refused`, `run.completed`, `run.stopped`, `run.failed`, `credential.issued` |
+| Audit actions | `binding.set`, `binding.removed`, `run.started`, `run.running`, `run.tool_called`, `run.tool_refused`, `run.completed`, `run.stopped`, `run.failed`, `credential.issued` |
 | Error codes | `invalid_binding`, `version_not_runnable`, `unsupported_shape`, `run_not_started` |
 | Demo tools | `POST /tools/lookup_order`, `/tools/refund_order`, `/tools/grant_points`, `/tools/fetch_page`, `/tools/send_email` |
 | Files | `examples/refund-agent/fake/lookup-order.json`, `docs/lifecycle/build/README.md` |

@@ -136,11 +136,11 @@ func TestARunExecutesToAResultWithEveryCallRecorded(t *testing.T) {
 		}
 	}
 
-	if got := h.actions(); !reflect.DeepEqual(got, []string{"run.started", "run.tool_called", "run.completed"}) {
+	if got := h.actions(); !reflect.DeepEqual(got, []string{"run.started", "run.running", "run.tool_called", "run.completed"}) {
 		t.Errorf("audit actions = %v", got)
 	}
 	entries := h.auditEntries()
-	called, completed := entries[1], entries[2]
+	called, completed := entries[2], entries[3]
 	wantRefs := map[string]string{"agent": h.agent, "version": h.hash, "run": id, "step": "1", "outcome": "executed", "tool": "lookup_order"}
 	if called.Actor != "control-plane" || !reflect.DeepEqual(called.Refs, wantRefs) ||
 		len(called.Digests) != 2 || called.Digests["arguments"] == "" || called.Digests["result"] == "" {
@@ -218,14 +218,52 @@ func TestARunThatReachesItsStepBudgetIsStopped(t *testing.T) {
 	if len(shown.Steps) != 2 || shown.Usage.ModelCalls != 2 || shown.Result != nil {
 		t.Errorf("steps = %d, model calls = %d, result = %s; want two steps, two calls, no result", len(shown.Steps), shown.Usage.ModelCalls, text(shown.Result))
 	}
-	if got := h.actions(); !reflect.DeepEqual(got, []string{"run.started", "run.tool_called", "run.tool_called", "run.stopped"}) {
+	if got := h.actions(); !reflect.DeepEqual(got, []string{"run.started", "run.running", "run.tool_called", "run.tool_called", "run.stopped"}) {
 		t.Errorf("audit actions = %v", got)
 	}
 	entries := h.auditEntries()
-	if entries[3].Refs["reason"] != "max_steps" {
-		t.Errorf("run.stopped = %+v", entries[3])
+	if entries[4].Refs["reason"] != "max_steps" {
+		t.Errorf("run.stopped = %+v", entries[4])
 	}
 	h.verifyAudit()
+}
+
+func TestAnActionWithMoreCallsThanStepsLeftIsCutToTheBudget(t *testing.T) {
+	h := newHarness(t, setup{maxSteps: 2, turns: []fake.Turn{callsTurn(
+		toolCall("call-1", "lookup_order", lookupArgument),
+		toolCall("call-2", "lookup_order", lookupArgument),
+		toolCall("call-3", "lookup_order", lookupArgument),
+	)}})
+	id := h.start("Where is my order?")
+	shown := h.wait(id)
+	h.wantEnd(shown, run.StateStopped, run.ReasonMaxSteps)
+	if len(shown.Steps) != 2 || shown.Usage.ModelCalls != 1 || len(h.adapter.received()) != 2 {
+		t.Errorf("steps = %d, model calls = %d, calls of the adapter = %d; want two steps, one model call, two calls",
+			len(shown.Steps), shown.Usage.ModelCalls, len(h.adapter.received()))
+	}
+	h.verifyAudit()
+}
+
+func TestAnOpaqueBlockAndTheArgumentsOfACallKeepTheCharactersTheModelWrote(t *testing.T) {
+	const opaque = `{"type":"thinking","signature":"a<b>&c"}`
+	const arguments = `{"order_id":"A<1>&2"}`
+	first := callsTurn(toolCall("call-1", "lookup_order", arguments))
+	first.Blocks = append([]model.Block{{Kind: model.BlockOpaque, Opaque: json.RawMessage(opaque)}}, first.Blocks...)
+	h := newHarness(t, setup{turns: []fake.Turn{first, answerTurn("The order has shipped.")}})
+	id := h.start("Where is my order?")
+	h.wantEnd(h.wait(id), run.StateCompleted, "")
+
+	requests := h.provider.Requests()
+	if len(requests) != 2 || len(requests[1].Messages) != 3 {
+		t.Fatalf("the provider received %+v", requests)
+	}
+	sent := requests[1].Messages[1].Blocks
+	if len(sent) != 2 || string(sent[0].Opaque) != opaque || string(sent[1].ToolCall.Arguments) != arguments {
+		t.Errorf("the response went back to the model as %+v", sent)
+	}
+	if received := h.adapter.received(); len(received) != 1 || string(received[0].Arguments) != arguments {
+		t.Errorf("the adapter received %+v", received)
+	}
 }
 
 func TestARunThatReachesItsCostBudgetIsStopped(t *testing.T) {
@@ -275,7 +313,7 @@ func TestACallOfAToolOutsideTheSpecIsRefusedAndTheRunContinues(t *testing.T) {
 	if len(h.adapter.received()) != 0 {
 		t.Errorf("the adapter was called")
 	}
-	if got := h.actions(); !reflect.DeepEqual(got, []string{"run.started", "run.tool_refused", "run.tool_refused", "run.tool_refused", "run.completed"}) {
+	if got := h.actions(); !reflect.DeepEqual(got, []string{"run.started", "run.running", "run.tool_refused", "run.tool_refused", "run.tool_refused", "run.completed"}) {
 		t.Errorf("audit actions = %v", got)
 	}
 	for _, e := range h.auditEntries() {
@@ -326,10 +364,10 @@ func TestACallWithASensitiveEffectIsRefusedAndTheRunContinues(t *testing.T) {
 	if received := h.adapter.received(); len(received) != 0 {
 		t.Errorf("the adapter was called: %+v", received)
 	}
-	if got := h.actions(); !reflect.DeepEqual(got, []string{"run.started", "run.tool_refused", "run.tool_refused", "run.tool_refused", "run.completed"}) {
+	if got := h.actions(); !reflect.DeepEqual(got, []string{"run.started", "run.running", "run.tool_refused", "run.tool_refused", "run.tool_refused", "run.completed"}) {
 		t.Errorf("audit actions = %v", got)
 	}
-	if refused := h.auditEntries()[1]; refused.Refs["reason"] != "sensitive_effect" || refused.Refs["tool"] != "refund_order" {
+	if refused := h.auditEntries()[2]; refused.Refs["reason"] != "sensitive_effect" || refused.Refs["tool"] != "refund_order" {
 		t.Errorf("run.tool_refused = %+v", refused)
 	}
 	h.wantNoContentInAudit()
@@ -361,7 +399,7 @@ func TestAnAnswerTheLoopCannotUseFailsTheRun(t *testing.T) {
 			if shown.Result != nil || len(shown.Steps) != 0 || shown.Usage.ModelCalls != 1 {
 				t.Errorf("result = %s, steps = %d, model calls = %d", text(shown.Result), len(shown.Steps), shown.Usage.ModelCalls)
 			}
-			if got := h.actions(); !reflect.DeepEqual(got, []string{"run.started", "run.failed"}) {
+			if got := h.actions(); !reflect.DeepEqual(got, []string{"run.started", "run.running", "run.failed"}) {
 				t.Errorf("audit actions = %v", got)
 			}
 			h.verifyAudit()
@@ -563,7 +601,7 @@ func TestARunCompletesAfterItsWorkerStoppedInTheMiddle(t *testing.T) {
 	if len(second) != 1 || second[tool.IdempotencyKey(h.tenant, id, 2)] != 1 {
 		t.Errorf("step 2 was dispatched as %v, want once under its key", second)
 	}
-	if got := h.actions(); !reflect.DeepEqual(got, []string{"run.started", "run.tool_called", "run.tool_called", "run.completed"}) {
+	if got := h.actions(); !reflect.DeepEqual(got, []string{"run.started", "run.running", "run.tool_called", "run.tool_called", "run.completed"}) {
 		t.Errorf("audit actions = %v", got)
 	}
 	h.verifyAudit()

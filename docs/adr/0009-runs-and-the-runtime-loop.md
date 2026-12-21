@@ -32,7 +32,7 @@ The identifier of a run is a random UUID, which is also the identifier of its wo
 
 ### Content and its digests
 
-The content of a run is stored only in `control.run_content`, as the bytes that were received. The column is `bytea`: a JSON column would refuse text a model may write and would rewrite an opaque block that has to go back unchanged.
+The content of a run is stored only in `control.run_content`. The input and the claims of the end user are stored as the bytes that were received. A response of the model is written again from its blocks: an opaque block and the arguments of a tool call keep every character of their values, `<`, `>`, and `&` included, and the space between their tokens is not kept. The column is `bytea`: a JSON column would refuse text a model may write and would rewrite an opaque block that has to go back unchanged.
 
 An audit entry is never erased, and a plain digest of a short value, such as an order number, can be reversed by trying values. A digest of content therefore covers a salt: 32 random bytes drawn for each piece of content and stored in the same row. The digest is the SHA-256 of three fields written as netstrings in the encoding of ADR-0005: the text `cursus.run-content/v1`, the salt, and the content. Deleting the row deletes the salt, after which the digest in the audit log shows that an entry referred to some content and can no longer be matched against a guess. While the row exists the digest verifies the content.
 
@@ -48,7 +48,7 @@ When the workflow cannot be started within five seconds, the API moves the run f
 
 ### The loop
 
-`run.Decide` maps the state of a run to its next action: call the model, dispatch the tool calls of the last response, finish with the answer, stop, or fail. It is a pure function of counts and of the outcome of the last model call. Both budgets are checked before each model call and nowhere else, so a run passes `max_cost` by at most one call and `max_steps` by at most the calls of one action. `end_turn` finishes the run, `tool_use` dispatches, `max_tokens` and `context_window_exceeded` fail it with `output_truncated`, and `refusal` with `model_refusal`. A model call that ends in an error of the provider that is not retryable, or in a retryable one after its attempts, fails the run with `model_error`, as does a provider name without a registration.
+`run.Decide` maps the state of a run to its next action: call the model, dispatch the tool calls of the last response, finish with the answer, stop, or fail. It is a pure function of counts and of the outcome of the last model call. Both budgets are checked before each model call. `max_cost` is checked nowhere else, so a run passes it by at most the one call that crossed it. `max_steps` also bounds an action: when a response holds more tool calls than the steps the budget has left, the first of them are dispatched, as many as the steps left, the others are never dispatched, and the run stops with `max_steps` before another model call. A run therefore never takes more steps than its budget, whatever a model writes. `end_turn` finishes the run, `tool_use` dispatches, `max_tokens` and `context_window_exceeded` fail it with `output_truncated`, and `refusal` with `model_refusal`. A model call that ends in an error of the provider that is not retryable, or in a retryable one after its attempts, fails the run with `model_error`, as does a provider name without a registration.
 
 The model is called through `guardrail.Pipeline`, which holds no checker in this part. Before a call of a tool the spec declares, the loop asks the policy, which has one rule: a tool with a sensitive effect is refused with `sensitive_effect`. A call the policy refuses never reaches dispatch, so no credential is issued and no adapter is called. Its arguments are still checked against the input schema, and a call whose arguments fail is refused with `invalid_arguments` instead, because a resource reference is read only from arguments that passed (ADR-0008). A refused call therefore carries the same access record as a dispatched one. Every other call goes to dispatch unchanged. A refused or failed call goes back to the model as an error result and the run continues.
 
@@ -58,12 +58,13 @@ The name of a tool that is not in the spec was written by the model. It is store
 
 | Record | Written with | Audit entry |
 |---|---|---|
+| Begin | The transition to `running` | `run.running` |
 | Model call | The content of the response | none |
 | Tool call | The step, its resource references, its arguments, and its result | `run.tool_called` when executed or failed, `run.tool_refused` when refused |
 | Answer | The step, the result, and the transition to `completed` | `run.completed` |
 | End | The transition to `stopped` or `failed` | `run.stopped`, `run.failed` |
 
-Each row of the table is one transaction. An entry carries the refs `agent`, `version`, and `run`; a step adds `step`, `outcome`, `reason`, and `tool` when the spec declares the tool; an end adds `reason`. The digests are `spec`, `input`, and `end_user` for the start, `arguments` and `result` for a tool call, and `result` for the answer. The actor is the subject for the start and `control-plane` for everything the worker records. The transition to `running` has no entry, since the actions of this part name none.
+Each row of the table is one transaction. An entry carries the refs `agent`, `version`, and `run`; a step adds `step`, `outcome`, `reason`, and `tool` when the spec declares the tool; an end adds `reason`. The digests are `spec`, `input`, and `end_user` for the start, `arguments` and `result` for a tool call, and `result` for the answer. The actor is the subject for the start and `control-plane` for everything the worker records.
 
 Every record is keyed by the run and a number: the model call, the step, or the transition. It is inserted with `ON CONFLICT DO NOTHING`, which needs no privilege beyond `INSERT`, and when the row already exists the transaction writes nothing else and appends no entry. An activity also reads its record before it acts and returns what the record says, so an activity that completed and is executed again calls neither the model nor the tool. Two executions that overlap may both reach the tool, under one idempotency key, and leave one record.
 

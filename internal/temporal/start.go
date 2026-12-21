@@ -19,7 +19,6 @@ type RunInput struct {
 	Run    string
 }
 
-// Starter starts the workflow of a run under the identifier of the run.
 type Starter struct {
 	client    client.Client
 	taskQueue string

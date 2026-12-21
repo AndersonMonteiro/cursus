@@ -41,7 +41,6 @@ type TurnError struct {
 	Times     int  `json:"times,omitempty"`
 }
 
-// Load reads the script a file holds.
 func Load(path string) (Script, error) {
 	data, err := os.ReadFile(path) // #nosec G304 -- the path is configuration of the process
 	if err != nil {

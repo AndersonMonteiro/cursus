@@ -28,9 +28,8 @@ const (
 	activityEnd       = "run.end"
 )
 
-// The types of the errors an activity returns. An error carries its type
-// and a fixed text, never the text of its cause, since it is kept in
-// workflow history.
+// An error of an activity carries its type and a fixed text, never the text
+// of its cause, since it is kept in workflow history.
 const (
 	errorNoRun    = "no_run"
 	errorProvider = "provider"
@@ -168,9 +167,8 @@ func (w *workflows) Run(ctx workflow.Context, in temporal.RunInput) error {
 	}
 }
 
-// failureOf gives the reason a run fails with when a model call ended in an
-// error, after its retries. It reports false for an error that is not of
-// the call, such as a cancelled workflow.
+// failureOf reports false for an error that is not of the model call, such
+// as a cancelled workflow.
 func failureOf(err error) (string, bool) {
 	var application *sdk.ApplicationError
 	if !errors.As(err, &application) {
@@ -195,8 +193,7 @@ type activities struct {
 	logger *slog.Logger
 }
 
-// failure turns an error of the loop into the error of the activity. The
-// cause is logged here and left out, so nothing a database or a provider
+// The cause is logged here and left out, so nothing a database or a provider
 // said reaches workflow history.
 func (a *activities) failure(ctx context.Context, err error) error {
 	info := activity.GetInfo(ctx)
@@ -237,7 +234,6 @@ func (a *activities) End(ctx context.Context, in endInput) error {
 	return a.failure(ctx, a.loop.End(ctx, in.Tenant, in.Run, in.State, in.Reason))
 }
 
-// Worker polls one task queue for the workflow of runs and its activities.
 type Worker struct {
 	worker worker.Worker
 }
@@ -256,7 +252,6 @@ func NewWorker(c client.Client, taskQueue string, loop *run.Loop, logger *slog.L
 	return &Worker{worker: w}
 }
 
-// Start begins polling and returns.
 func (w *Worker) Start() error {
 	return w.worker.Start()
 }

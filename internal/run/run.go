@@ -1,6 +1,5 @@
-// Package run holds the record of runs, the endpoints that start and show
-// them, the decision function of the loop, and what each step of the loop
-// does (ADR-0009). The workflow that drives it is in internal/temporal/runtime.
+// Package run holds the record of runs, their endpoints, and the loop
+// (ADR-0009). The workflow that drives it is in internal/temporal/runtime.
 package run
 
 import (
@@ -61,6 +60,7 @@ const (
 
 const (
 	actionStarted     = "run.started"
+	actionRunning     = "run.running"
 	actionToolCalled  = "run.tool_called"
 	actionToolRefused = "run.tool_refused"
 	actionCompleted   = "run.completed"
@@ -72,7 +72,6 @@ func terminal(state string) bool {
 	return state == StateCompleted || state == StateStopped || state == StateFailed
 }
 
-// Store reads and writes the records of runs.
 type Store struct {
 	pool   *pgxpool.Pool
 	audit  audit.Appender

@@ -32,7 +32,7 @@ The plan of phase 3a records one more fact, read on 2026-12-16 and not found aga
 | Block | Text; a tool call with an identifier, a name, and arguments; the result of a tool call, which names its call and carries a flag for an error; or an opaque block |
 | Response | Blocks, a stop reason, the four token counts, the cost of the call, and the request identifier of the provider |
 
-An opaque block is one the caller cannot read, such as a thinking block. It is held as the JSON the provider sent, stored with the response, and sent back in its place and unchanged. The loop reads text and tool calls and nothing else.
+An opaque block is one the caller cannot read, such as a thinking block. It is held as the JSON the provider sent, stored with the response, and sent back in its place with its value unchanged: every character of it is kept, and the space between its tokens is not. The loop reads text and tool calls and nothing else.
 
 The interface has five stop reasons of its own: `end_turn`, `tool_use`, `max_tokens`, `refusal`, and `context_window_exceeded`. The loop sends no stop sequence and uses no tool that runs at the provider, so `stop_sequence` and `pause_turn` cannot be answered to it, and an adapter that meets either returns an error. A response states `tool_use` exactly when it holds a tool call; the loop treats a response that breaks this, a stop reason outside the five, a tool call without an identifier, a negative count, or a cost in another currency than the budget of the version as a failure of the provider.
 
