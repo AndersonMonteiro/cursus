@@ -17,6 +17,7 @@ import (
 	"github.com/AndersonMonteiro/cursus/internal/audit"
 	"github.com/AndersonMonteiro/cursus/internal/binding"
 	"github.com/AndersonMonteiro/cursus/internal/config"
+	"github.com/AndersonMonteiro/cursus/internal/credential"
 	"github.com/AndersonMonteiro/cursus/internal/guardrail"
 	"github.com/AndersonMonteiro/cursus/internal/health"
 	"github.com/AndersonMonteiro/cursus/internal/model"
@@ -120,14 +121,9 @@ func newLoop(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) (*runs.
 		logger.Warn("the fake model provider is registered", "provider", fakeProvider, "script", cfg.FakeModelScript)
 	}
 	bindings := binding.NewSource(pool)
-	dispatcher := tool.NewDispatcher(tool.NewRegistry(), bindings, noCredentials{})
-	store := runs.New(pool, audit.NewStore(time.Now), time.Now, logger)
+	appender := audit.NewStore(time.Now)
+	issuer := credential.NewIssuer(pool, appender, credential.NewEnvResolver(os.Getenv), time.Now, logger)
+	dispatcher := tool.NewDispatcher(tool.NewRegistry(), bindings, issuer)
+	store := runs.New(pool, appender, time.Now, logger)
 	return runs.NewLoop(store, providers, guardrail.Pipeline{}, dispatcher, bindings, runs.RefuseSensitive{}), nil
-}
-
-// noCredentials stands where the source of run tokens goes (ADR-0008).
-type noCredentials struct{}
-
-func (noCredentials) Credential(context.Context, tool.Request, tool.Binding) (tool.Credential, error) {
-	return tool.Credential{}, errors.New("no source of credentials is built yet")
 }

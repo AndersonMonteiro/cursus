@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -105,6 +106,11 @@ func TestARunExecutesToAResultWithEveryCallRecorded(t *testing.T) {
 		received[0].IdempotencyKey != tool.IdempotencyKey(h.tenant, id, 1) || received[0].Credential.Token != credentialToken ||
 		received[0].Binding.URL != "https://orders.example.com/tools/lookup_order" {
 		t.Errorf("the adapter received %+v", received)
+	}
+	asked := h.asked.received()
+	if len(asked) != 1 || asked[0].Tenant != h.tenant || asked[0].Agent != h.agent || asked[0].Version != h.hash ||
+		asked[0].Run != id || asked[0].Step != 1 || asked[0].Tool != "lookup_order" || string(asked[0].EndUser) != endUserClaims {
+		t.Errorf("the source of credentials was asked %+v, want the call of step 1 with the claims of the end user as they were sent", asked)
 	}
 
 	requests := h.provider.Requests()
@@ -325,6 +331,136 @@ func TestACallOfAToolOutsideTheSpecIsRefusedAndTheRunContinues(t *testing.T) {
 	if len(answers) != 3 || !answers[0].ToolResult.IsError || answers[1].ToolResult.CallID != "call-2" || !answers[2].ToolResult.IsError {
 		t.Errorf("the model was sent %+v, want three errors in the order of the calls", answers)
 	}
+	h.verifyAudit()
+}
+
+func TestARunStartedWithoutClaimsAsksForACredentialWithoutThem(t *testing.T) {
+	for name, body := range map[string]map[string]any{
+		"no claims":       {"input": "Where is my order?"},
+		"an empty object": {"input": "Where is my order?", "end_user": map[string]any{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, setup{turns: lookupScript()})
+			h.wantEnd(h.wait(h.startWith(body)), run.StateCompleted, "")
+			asked := h.asked.received()
+			if len(asked) != 1 || asked[0].EndUser != nil {
+				t.Errorf("the source of credentials was asked %+v, want one call without claims of an end user", asked)
+			}
+		})
+	}
+}
+
+func TestACallWhoseCredentialIsNotIssuedFailsAndTheRunContinues(t *testing.T) {
+	for _, reason := range []tool.Reason{tool.ReasonNoSecret, tool.ReasonKeyTooShort} {
+		t.Run(string(reason), func(t *testing.T) {
+			h := newHarness(t, setup{turns: lookupScript(), credentialReason: reason})
+			id := h.start("Where is my order? " + canaryInput)
+			shown := h.wait(id)
+			h.wantEnd(shown, run.StateCompleted, "")
+			h.waitClosed(id)
+
+			if len(shown.Steps) != 2 {
+				t.Fatalf("steps = %+v, want the failed call and the answer", shown.Steps)
+			}
+			step := shown.Steps[0]
+			if step.Outcome != "failed" || text(step.Reason) != string(reason) || text(step.Tool) != "lookup_order" ||
+				text(step.ToolType) != "http" || text(step.BindingSet) != "test" || text(step.Host) != "orders.example.com" {
+				t.Errorf("step 1 = %+v, want a call that failed with %s", step, reason)
+			}
+			if len(h.asked.received()) != 1 || len(h.adapter.received()) != 0 {
+				t.Errorf("the source was asked %d times and the adapter called %d times, want 1 and 0",
+					len(h.asked.received()), len(h.adapter.received()))
+			}
+
+			if got := h.actions(); !reflect.DeepEqual(got, []string{"run.started", "run.running", "run.tool_called", "run.completed"}) {
+				t.Errorf("audit actions = %v", got)
+			}
+			wantRefs := map[string]string{"agent": h.agent, "version": h.hash, "run": id, "step": "1",
+				"outcome": "failed", "reason": string(reason), "tool": "lookup_order"}
+			if called := h.auditEntries()[2]; !reflect.DeepEqual(called.Refs, wantRefs) {
+				t.Errorf("run.tool_called = %+v", called)
+			}
+			result := h.provider.Requests()[1].Messages[2].Blocks[0].ToolResult
+			if result == nil || !result.IsError || result.Content != "the credential of the call could not be issued" {
+				t.Errorf("the result sent to the model = %+v, want an error that names no reference", result)
+			}
+			h.wantNoContentInAudit()
+			binary, err := proto.Marshal(h.history(id))
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.wantNoContent("the history of the workflow", binary)
+			h.verifyAudit()
+		})
+	}
+}
+
+func TestWithTheIssuerComposedTheAdapterReceivesARunTokenOfTheRun(t *testing.T) {
+	h := newHarness(t, setup{turns: lookupScript(), issuer: true})
+	id := h.start("Where is my order? " + canaryInput)
+	h.wantEnd(h.wait(id), run.StateCompleted, "")
+	h.waitClosed(id)
+
+	received := h.adapter.received()
+	if len(received) != 1 {
+		t.Fatalf("the adapter received %d calls, want 1", len(received))
+	}
+	token := received[0].Credential.Token
+	var claims struct {
+		jwt.RegisteredClaims
+		Tenant  string          `json:"tenant"`
+		Agent   string          `json:"agent"`
+		Version string          `json:"version"`
+		Run     string          `json:"run"`
+		Step    int             `json:"step"`
+		Tool    string          `json:"tool"`
+		EndUser json.RawMessage `json:"end_user"`
+	}
+	_, err := jwt.ParseWithClaims(token, &claims, func(*jwt.Token) (any, error) { return []byte(bindingKey), nil },
+		jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired())
+	if err != nil {
+		t.Fatalf("the token of the call does not verify with the key of the binding: %v", err)
+	}
+	if claims.Tenant != h.tenant || claims.Agent != h.agent || claims.Version != h.hash || claims.Run != id ||
+		claims.Step != 1 || claims.Tool != "lookup_order" || string(claims.EndUser) != endUserClaims {
+		t.Errorf("claims = %+v (end_user %s), want the call of step 1 of the run and the claims of its end user", claims, claims.EndUser)
+	}
+
+	if got := h.actions(); !reflect.DeepEqual(got, []string{"run.started", "run.running", "credential.issued", "run.tool_called", "run.completed"}) {
+		t.Errorf("audit actions = %v", got)
+	}
+	var issued int
+	err = h.app.QueryRow(context.Background(), `SELECT count(*) FROM control.credentials
+		WHERE tenant = $1 AND id = $2 AND run = $3 AND step = 1 AND tool = 'lookup_order' AND binding_set = 'test'`,
+		h.tenant, claims.ID, id).Scan(&issued)
+	if err != nil || issued != 1 {
+		t.Errorf("%d credentials are recorded under the identifier of the token (%v), want 1", issued, err)
+	}
+
+	signature := token[strings.LastIndex(token, ".")+1:]
+	wantAbsent := func(where string, data []byte) {
+		t.Helper()
+		for name, secret := range map[string]string{"the token": token, "its signature": signature, "the key": bindingKey} {
+			if bytes.Contains(data, []byte(secret)) {
+				t.Errorf("%s holds %s", where, name)
+			}
+		}
+	}
+	for _, e := range h.auditEntries() {
+		written, _ := json.Marshal(e)
+		wantAbsent("the audit entry "+e.Action, written)
+	}
+	h.wantNoContentInAudit()
+	for _, request := range h.provider.Requests() {
+		written, _ := json.Marshal(request)
+		wantAbsent("a request to the model", written)
+	}
+	binary, err := proto.Marshal(h.history(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAbsent("the history of the workflow", binary)
+	h.wantNoContent("the history of the workflow", binary)
 	h.verifyAudit()
 }
 

@@ -29,6 +29,7 @@ import (
 	"github.com/AndersonMonteiro/cursus/internal/auth"
 	"github.com/AndersonMonteiro/cursus/internal/binding"
 	"github.com/AndersonMonteiro/cursus/internal/config"
+	"github.com/AndersonMonteiro/cursus/internal/credential"
 	"github.com/AndersonMonteiro/cursus/internal/guardrail"
 	"github.com/AndersonMonteiro/cursus/internal/model"
 	"github.com/AndersonMonteiro/cursus/internal/model/fake"
@@ -94,10 +95,39 @@ const (
 	credentialToken = "synthetic-credential-of-the-call"
 )
 
-type staticCredentials struct{}
+// recordingCredentials is the source of credentials of the tests. With
+// reason set, it issues nothing and ends every call with it.
+type recordingCredentials struct {
+	mu       sync.Mutex
+	requests []tool.Request
+	reason   tool.Reason
+}
 
-func (staticCredentials) Credential(context.Context, tool.Request, tool.Binding) (tool.Credential, error) {
+func (c *recordingCredentials) Credential(_ context.Context, r tool.Request, _ tool.Binding) (tool.Credential, error) {
+	c.mu.Lock()
+	c.requests = append(c.requests, r)
+	c.mu.Unlock()
+	if c.reason != "" {
+		return tool.Credential{}, &tool.CredentialError{Reason: c.reason}
+	}
 	return tool.Credential{Token: credentialToken}, nil
+}
+
+func (c *recordingCredentials) received() []tool.Request {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]tool.Request(nil), c.requests...)
+}
+
+// bindingKey is the key the reference of the test bindings resolves to when
+// a test composes the issuer of run tokens.
+var bindingKey = strings.Repeat("orders-test-", 4)
+
+func secretOfTheBindings(name string) string {
+	if name == credential.EnvSecretPrefix+secretRef {
+		return bindingKey
+	}
+	return ""
 }
 
 // recordingAdapter is the adapter of the tests. With held set, its first
@@ -191,6 +221,11 @@ type setup struct {
 	// noWorker leaves the task queue without a worker, so the test drives
 	// the loop itself.
 	noWorker bool
+	// credentialReason makes the source of credentials end every call with it.
+	credentialReason tool.Reason
+	// issuer composes the issuer of run tokens, as the worker does, in place
+	// of the source of the tests.
+	issuer bool
 	// address is the engine the API and the worker use, when it is not the
 	// one of the environment.
 	address string
@@ -207,6 +242,7 @@ type harness struct {
 	hash     string
 	provider *fake.Provider
 	adapter  *recordingAdapter
+	asked    *recordingCredentials
 	loop     *run.Loop
 	starter  *temporal.Starter
 	handler  http.Handler
@@ -241,7 +277,7 @@ func newHarness(t *testing.T, s setup) *harness {
 	h := &harness{
 		t: t, app: app, migrate: migrate,
 		queue: unique("queue"), tenant: unique("tenant"), agent: unique("agent"),
-		adapter: newAdapter(), logs: &bytes.Buffer{},
+		adapter: newAdapter(), asked: &recordingCredentials{reason: s.credentialReason}, logs: &bytes.Buffer{},
 	}
 	logger := slog.New(slog.NewTextHandler(&lockedWriter{w: h.logs}, nil))
 
@@ -273,8 +309,13 @@ func newHarness(t *testing.T, s setup) *harness {
 		t.Fatal(err)
 	}
 	bindings := binding.NewSource(app)
-	store := run.New(app, audit.NewStore(time.Now), time.Now, logger)
-	h.loop = run.NewLoop(store, providers, guardrail.Pipeline{}, tool.NewDispatcher(adapters, bindings, staticCredentials{}), bindings, run.RefuseSensitive{})
+	appender := audit.NewStore(time.Now)
+	var credentials tool.Credentials = h.asked
+	if s.issuer {
+		credentials = credential.NewIssuer(app, appender, credential.NewEnvResolver(secretOfTheBindings), time.Now, logger)
+	}
+	store := run.New(app, appender, time.Now, logger)
+	h.loop = run.NewLoop(store, providers, guardrail.Pipeline{}, tool.NewDispatcher(adapters, bindings, credentials), bindings, run.RefuseSensitive{})
 
 	h.starter = temporal.NewStarter(sdk, h.queue)
 	mux := http.NewServeMux()
@@ -382,11 +423,17 @@ func (h *harness) do(method, path string, payload any) *httptest.ResponseRecorde
 	return rec
 }
 
+const endUserClaims = `{"customer":"C-77-CANARY-CLAIM"}`
+
 // start records a run through the API, which starts its workflow.
 func (h *harness) start(input any) string {
 	h.t.Helper()
-	rec := h.do(http.MethodPost, "/v1/agents/"+h.agent+"/versions/"+h.hash+"/runs",
-		map[string]any{"input": input, "end_user": map[string]any{"customer": "C-77-CANARY-CLAIM"}})
+	return h.startWith(map[string]any{"input": input, "end_user": json.RawMessage(endUserClaims)})
+}
+
+func (h *harness) startWith(body map[string]any) string {
+	h.t.Helper()
+	rec := h.do(http.MethodPost, "/v1/agents/"+h.agent+"/versions/"+h.hash+"/runs", body)
 	if rec.Code != http.StatusAccepted {
 		h.t.Fatalf("start: status = %d; body %s", rec.Code, rec.Body.String())
 	}

@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -151,6 +152,26 @@ func loadContent(ctx context.Context, q querier, tenant, run, kind string, ordin
 		return nil, false, fmt.Errorf("read the %s of the run: %w", kind, err)
 	}
 	return content, true, nil
+}
+
+// endUserClaims returns nothing for a run started without claims, which is
+// stored as the empty object: its run tokens carry no end_user (ADR-0011).
+func endUserClaims(ctx context.Context, q querier, tenant, run string) (json.RawMessage, error) {
+	stored, found, err := loadContent(ctx, q, tenant, run, contentEndUser, 0)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, fmt.Errorf("the claims of the end user of run %s are not stored", run)
+	}
+	var claims map[string]json.RawMessage
+	if err := json.Unmarshal(stored, &claims); err != nil {
+		return nil, fmt.Errorf("the claims of the end user of run %s do not decode", run)
+	}
+	if len(claims) == 0 {
+		return nil, nil
+	}
+	return stored, nil
 }
 
 func loadContents(ctx context.Context, q querier, tenant, run, kind string) (map[int64][]byte, error) {

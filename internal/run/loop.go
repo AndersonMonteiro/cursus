@@ -338,6 +338,7 @@ func (l *Loop) CallTool(ctx context.Context, tenant, id string, ref CallRef) (St
 // evaluate asks the policy and then dispatches. A call the policy refuses
 // never reaches dispatch, so its adapter is not called.
 func (l *Loop) evaluate(ctx context.Context, tenant string, r runRow, s *spec.Spec, step int64, call model.ToolCall) (tool.Result, error) {
+	var err error
 	request := tool.Request{
 		Tenant: tenant, Agent: r.Agent, Version: r.Hash, Run: r.ID, Step: int(step),
 		Set: bindingSetTest, Spec: s, Tool: call.Name, Arguments: call.Arguments,
@@ -346,6 +347,10 @@ func (l *Loop) evaluate(ctx context.Context, tenant string, r runRow, s *spec.Sp
 		if refused, reason, detail := l.policy.Evaluate(call.Name, t); refused {
 			return l.refused(ctx, request, t, reason, detail)
 		}
+	}
+	request.EndUser, err = endUserClaims(ctx, l.store.pool, tenant, r.ID)
+	if err != nil {
+		return tool.Result{}, err
 	}
 	return l.dispatcher.Dispatch(ctx, request)
 }
