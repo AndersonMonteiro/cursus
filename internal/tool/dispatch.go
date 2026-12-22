@@ -33,10 +33,13 @@ const (
 	ReasonNoAdapter         Reason = "no_adapter"
 	ReasonAdapterError      Reason = "adapter_error"
 	ReasonInvalidResult     Reason = "invalid_result"
+	ReasonNoSecret          Reason = "no_secret"
+	ReasonKeyTooShort       Reason = "key_too_short"
 )
 
 // Request is one tool call of one step of a run. Tool and Arguments come
-// from the model.
+// from the model. EndUser holds the claims the client passed when it started
+// the run, and is empty when it passed none.
 type Request struct {
 	Tenant    string
 	Agent     string
@@ -44,6 +47,7 @@ type Request struct {
 	Run       string
 	Step      int
 	Set       string
+	EndUser   json.RawMessage
 	Spec      *spec.Spec
 	Tool      string
 	Arguments json.RawMessage
@@ -138,6 +142,12 @@ func (d *Dispatcher) Dispatch(ctx context.Context, r Request) (Result, error) {
 	}
 
 	credential, err := d.credentials.Credential(ctx, r, binding)
+	var notIssued *CredentialError
+	if errors.As(err, &notIssued) {
+		// The text of the error may name the secret reference, and Detail goes
+		// to the model.
+		return end(OutcomeFailed, notIssued.Reason, "the credential of the call could not be issued")
+	}
 	if err != nil {
 		return Result{}, fmt.Errorf("issue the credential of the call: %w", err)
 	}
