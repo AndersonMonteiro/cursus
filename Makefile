@@ -8,7 +8,11 @@ export
 # which keeps its database drivers out of the module's dependency graph.
 MIGRATE := go run -tags postgres github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
 
-.PHONY: up down migrate test run-api run-worker
+# Reports workflow code that would not replay: a clock, a random number, a
+# goroutine, or a map iteration reached from a workflow function.
+WORKFLOWCHECK := go run go.temporal.io/sdk/contrib/tools/workflowcheck@v0.7.0
+
+.PHONY: up down migrate test workflowcheck run-api run-worker
 
 up:
 	docker compose up --detach --wait
@@ -21,6 +25,9 @@ migrate:
 
 test:
 	go test -race -count=1 ./...
+
+workflowcheck:
+	$(WORKFLOWCHECK) ./internal/temporal/runtime/...
 
 # The service processes are started without the credential of the migration
 # role, which .env exports to every other target.

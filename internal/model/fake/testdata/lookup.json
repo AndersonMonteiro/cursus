@@ -1,0 +1,22 @@
+{
+  "format": "cursus.fake-model/v1",
+  "turns": [
+    {
+      "blocks": [
+        {"kind": "opaque", "opaque": {"type": "thinking", "signature": "synthetic"}},
+        {"kind": "tool_call", "tool_call": {"id": "call-1", "name": "lookup_order", "arguments": {"order_id": "A-1001"}}}
+      ],
+      "stop_reason": "tool_use",
+      "usage": {"input_tokens": 120, "output_tokens": 30, "cache_creation_tokens": 0, "cache_read_tokens": 0},
+      "cost": {"micros": 27, "currency": "USD"},
+      "request_id": "req-synthetic-1"
+    },
+    {
+      "blocks": [{"kind": "text", "text": "The order A-1001 has shipped."}],
+      "stop_reason": "end_turn",
+      "usage": {"input_tokens": 170, "output_tokens": 12, "cache_creation_tokens": 0, "cache_read_tokens": 0},
+      "cost": {"micros": 23, "currency": "USD"},
+      "request_id": "req-synthetic-2"
+    }
+  ]
+}

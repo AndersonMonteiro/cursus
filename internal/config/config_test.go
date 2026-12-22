@@ -14,6 +14,7 @@ func validEnv() map[string]string {
 		EnvDatabaseURL:       "postgres://cursus_app:secret@127.0.0.1:5432/cursus",
 		EnvTemporalAddress:   "127.0.0.1:7233",
 		EnvTemporalNamespace: "default",
+		EnvTemporalTaskQueue: "cursus-runs",
 		EnvLogLevel:          "debug",
 		EnvReadinessTimeout:  "2s",
 		EnvTokenSigningKey:   "test-signing-key-for-unit-tests-only",
@@ -122,5 +123,36 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 				t.Errorf("error %q does not name %s", err, tc.name)
 			}
 		})
+	}
+}
+
+func TestOnlyTheWorkerReadsTheFakeModelScriptAndItMayBeUnset(t *testing.T) {
+	env := validEnv()
+	worker, err := LoadWorker(lookup(env))
+	if err != nil {
+		t.Fatalf("LoadWorker without %s: %v", EnvFakeModelScript, err)
+	}
+	if worker.FakeModelScript != "" || worker.TemporalTaskQueue != "cursus-runs" {
+		t.Errorf("worker = %+v, want no script and the task queue", worker)
+	}
+
+	env[EnvFakeModelScript] = "examples/script.json"
+	worker, err = LoadWorker(lookup(env))
+	if err != nil || worker.FakeModelScript != "examples/script.json" {
+		t.Errorf("LoadWorker = %q, %v; want the script", worker.FakeModelScript, err)
+	}
+	api, err := LoadAPI(lookup(env))
+	if err != nil || api.FakeModelScript != "" {
+		t.Errorf("LoadAPI = %q, %v; want no script", api.FakeModelScript, err)
+	}
+}
+
+func TestBothProcessesRequireTheTaskQueue(t *testing.T) {
+	env := validEnv()
+	delete(env, EnvTemporalTaskQueue)
+	for name, load := range map[string]func(func(string) string) (Config, error){"api": LoadAPI, "worker": LoadWorker} {
+		if _, err := load(lookup(env)); err == nil || !strings.Contains(err.Error(), EnvTemporalTaskQueue) {
+			t.Errorf("%s: err = %v, want it to name %s", name, err, EnvTemporalTaskQueue)
+		}
 	}
 }

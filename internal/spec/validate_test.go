@@ -397,3 +397,17 @@ func TestValidateReportsEveryFault(t *testing.T) {
 		t.Errorf("faults are not sorted by path: %+v", faults)
 	}
 }
+
+func TestValidToolNameHoldsANameToTheNamingRule(t *testing.T) {
+	for _, name := range []string{"lookup_order", "a", "tool_2", "x" + strings.Repeat("y", 62)} {
+		if !ValidToolName(name) {
+			t.Errorf("%q is refused", name)
+		}
+	}
+	for _, name := range []string{"", "Lookup_order", "lookup-order", "2tool", "_tool", "lookup order", "lookup_order\n",
+		"x" + strings.Repeat("y", 63), "private_data", "untrusted_input", "outbound", "run_input", "tool;drop"} {
+		if ValidToolName(name) {
+			t.Errorf("%q is accepted", name)
+		}
+	}
+}

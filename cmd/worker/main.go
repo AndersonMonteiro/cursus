@@ -12,11 +12,26 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/AndersonMonteiro/cursus/internal/audit"
+	"github.com/AndersonMonteiro/cursus/internal/binding"
 	"github.com/AndersonMonteiro/cursus/internal/config"
+	"github.com/AndersonMonteiro/cursus/internal/credential"
+	"github.com/AndersonMonteiro/cursus/internal/guardrail"
 	"github.com/AndersonMonteiro/cursus/internal/health"
+	"github.com/AndersonMonteiro/cursus/internal/model"
+	"github.com/AndersonMonteiro/cursus/internal/model/fake"
 	"github.com/AndersonMonteiro/cursus/internal/postgres"
+	runs "github.com/AndersonMonteiro/cursus/internal/run"
 	"github.com/AndersonMonteiro/cursus/internal/temporal"
+	"github.com/AndersonMonteiro/cursus/internal/temporal/runtime"
+	"github.com/AndersonMonteiro/cursus/internal/tool"
 )
+
+// fakeProvider is the name the scripted provider is registered under, which
+// is the one the specs of the examples state.
+const fakeProvider = "example"
 
 const (
 	readHeaderTimeout = 5 * time.Second
@@ -30,9 +45,8 @@ func main() {
 	}
 }
 
-// run connects to the dependencies and serves the health endpoints. No
-// Temporal worker polls yet: that starts with the first workflow, when its
-// task queue is named.
+// run connects to the dependencies, starts the worker of runs, and serves
+// the health endpoints.
 func run() error {
 	cfg, err := config.LoadWorker(os.Getenv)
 	if err != nil {
@@ -55,6 +69,17 @@ func run() error {
 		return err
 	}
 	defer temporalClient.Close()
+
+	loop, err := newLoop(cfg, pool, logger)
+	if err != nil {
+		return err
+	}
+	worker := runtime.NewWorker(temporalClient, cfg.TemporalTaskQueue, loop, logger, runtime.DefaultOptions())
+	if err := worker.Start(); err != nil {
+		return fmt.Errorf("start the worker: %w", err)
+	}
+	defer worker.Stop()
+	logger.Info("polling", "task_queue", cfg.TemporalTaskQueue)
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", health.Liveness())
@@ -81,4 +106,24 @@ func run() error {
 		return err
 	}
 	return nil
+}
+
+func newLoop(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) (*runs.Loop, error) {
+	providers := model.NewRegistry()
+	if cfg.FakeModelScript != "" {
+		script, err := fake.Load(cfg.FakeModelScript)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", config.EnvFakeModelScript, err)
+		}
+		if err := providers.Register(fakeProvider, fake.New(script)); err != nil {
+			return nil, err
+		}
+		logger.Warn("the fake model provider is registered", "provider", fakeProvider, "script", cfg.FakeModelScript)
+	}
+	bindings := binding.NewSource(pool)
+	appender := audit.NewStore(time.Now)
+	issuer := credential.NewIssuer(pool, appender, credential.NewEnvResolver(os.Getenv), time.Now, logger)
+	dispatcher := tool.NewDispatcher(tool.NewRegistry(), bindings, issuer)
+	store := runs.New(pool, appender, time.Now, logger)
+	return runs.NewLoop(store, providers, guardrail.Pipeline{}, dispatcher, bindings, runs.RefuseSensitive{}), nil
 }
